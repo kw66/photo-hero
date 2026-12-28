@@ -5,17 +5,17 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <title>图片勇者</title>
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='88'>📷</text></svg>">
-    <link rel="stylesheet" href="./styles.css?v=20260805-crop-cancel-contrast">
+    <link rel="stylesheet" href="./styles.css?v=20261229d">
   </head>
   <body class="is-booting">
     <div class="boot-loader" id="bootLoader" role="status" aria-live="polite" aria-label="资源加载中">
       <div class="boot-loader-panel">
         <span class="boot-loader-eyebrow">图片勇者</span>
-        <strong>正在装填冒险资源</strong>
-        <p id="bootProgressText">检查图像、音效和前段音乐...</p>
+        <strong>正在打开塔门</strong>
+        <p id="bootProgressText">正在准备图像和音乐…</p>
         <div class="boot-tip" aria-live="polite">
           <span class="boot-tip-label">勇者贴士</span>
-          <span class="boot-tip-text is-visible" id="bootTipText">点亮空装备格，拍下、画出或祈愿一件随身装备。</span>
+          <span class="boot-tip-text is-visible" id="bootTipText">拍下手边的杯子，看看它能变成什么装备。</span>
         </div>
         <div class="boot-progress" aria-hidden="true">
           <span id="bootProgressBar"></span>
@@ -25,20 +25,22 @@
     </div>
     <main class="app-shell">
       <section class="game-panel" aria-label="勇者游戏面板">
+        <p class="save-warning" role="alert" id="saveWarning" hidden></p>
         <div class="game-board">
           <section class="hero-zone" aria-label="勇者属性、装备和战斗">
             <div class="zone-head hero-head">
               <div class="panel-tools" aria-label="面板工具">
                 <button class="tool-button mode-title-button" id="gameModeBtn" type="button" aria-label="切换勇者模式">照片勇者</button>
-                <button class="tool-button info-button" id="infoToggleBtn" type="button" data-panel-target="info" aria-pressed="false">冒险手册</button>
-                <button class="tool-button music-button" id="musicToggleBtn" type="button" data-panel-target="music" aria-pressed="false" aria-label="音效设置" title="音效设置">音效</button>
-                <button class="tool-button api-config-button" id="configToggleBtn" type="button" data-panel-target="config" data-state="missing" aria-pressed="false">鉴定 <span class="api-state-icon" aria-hidden="true"></span></button>
-                <button class="ghost-button" id="resetGameBtn" type="button">重开</button>
+                <button class="tool-button info-button" id="infoToggleBtn" aria-haspopup="dialog" aria-controls="secondaryArea" type="button" data-panel-target="info" aria-pressed="false"><svg class="tool-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 5C8 3 5 3 2 3v12c3 0 6 0 8 2 2-2 5-2 8-2V3c-3 0-6 0-8 2v12"/></svg>冒险手册</button>
+                <button class="tool-button music-button" id="musicToggleBtn" aria-haspopup="dialog" aria-controls="secondaryArea" type="button" data-panel-target="music" aria-pressed="false" aria-label="音效设置" title="音效设置"><svg class="tool-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M7 14V4l10-2v10M7 8l10-2M7 14c0 3-5 5-5 2s5-4 5-2M17 12c0 3-5 5-5 2s5-4 5-2"/></svg>音效</button>
+                <button class="tool-button api-config-button" id="configToggleBtn" aria-haspopup="dialog" aria-controls="secondaryArea" type="button" data-panel-target="config" data-state="missing" aria-pressed="false">鉴定<span class="api-state-icon" aria-hidden="true"><svg viewBox="0 0 20 20"><path d="M11 12a5 5 0 1 0-3-3l-6 6v3h3v-2h3v-2h1Z"/><circle cx="14" cy="6" r="1"/></svg></span></button>
+                <button class="ghost-button" id="resetGameBtn" aria-haspopup="dialog" aria-controls="resetDialog" type="button"><svg class="tool-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 4v5h5M3 9a7 7 0 1 1 2 6"/></svg>重开</button>
               </div>
             </div>
 
+            <img class="tower-cover" src="./docs/game-cover.webp" width="1586" height="992" alt="图片勇者，随手一拍，万物皆可神装！" fetchpriority="high">
             <div class="hero-summary">
-              <button class="hero-form-card" type="button" data-panel-target="forms" aria-pressed="false" aria-label="切换角色形态">
+              <button class="hero-form-card" type="button" aria-haspopup="dialog" aria-controls="secondaryArea" data-panel-target="forms" aria-pressed="false" aria-label="切换角色形态">
                 <b class="hero-switch-badge" aria-hidden="true">切换</b>
                 <img id="heroAvatarImage" src="./assets/heroes/form-hp.png" alt="勇者形态">
                 <span data-form-label>生命形态</span>
@@ -57,6 +59,7 @@
                   <span>生命</span>
                   <strong id="playerHpText">80 / 80</strong>
                   <div class="hp-track"><span id="playerHpBar"></span></div>
+                  <span id="heroResource" hidden></span>
                 </div>
               </div>
             </div>
@@ -66,10 +69,24 @@
               <div class="equipment-layout">
                 <div class="equipment-grid" id="equipmentGrid" aria-label="装备格子"></div>
                 <article class="equipment-detail info-console" id="equipmentDetail" aria-label="装备详情和战斗播报" tabindex="0">
+                  <svg class="tower-horizon" viewBox="0 0 288 100" aria-hidden="true" shape-rendering="crispEdges">
+                    <path fill="#9e7cff" opacity=".45" d="M0 51h9v-4h5v-5h9v5h3v4h5v4h8v5h13v5h9v3h18v6h20v-3h8v-3h9v3h7v4h17v4h20v-4h15v-5h11v-5h5v-2h8v5h13v-6h16v-3h18v-6h25v-6h17v53H0z"/>
+                    <path fill="#574aca" d="M0 48h9v5h6v3h5v5h8v-2h4v5h9v6h6v4h11v5h8v-4h9v-4h7v6h5v5h18v-4h7v-3h6v5h14v2h22v-4h6v-4h5v-4h6v5h9v3h8v-4h11v-5h10v-6h8v-5h6v-3h6v6h15v-2h16v-7h12v-4h16v52H0z"/>
+                    <path fill="#293390" d="M0 52h3v5h8v5h7v2h7v6h3v-6h4v-3h4v7h5v7h10v4h20v6h16v-3h13v4h12v5h28v-4h25v-6h20v-2h12v-6h8v-3h11v-4h14v-6h13v-4h9v3h13v-2h10v-3h13v46H0z"/>
+                    <path fill="#17174f" d="M215 72V53h-2v-4h2v-3h2v-3h2v-4h1v4h2v3h2v3h2v4h-2v9h3V42h-2v-5h2v-3h2v-3h2v-5h1v5h2v3h2v3h2v5h-2v10h2V31h-2v-4h2v-3h2v-4h2v-5h2V9h1v6h2v5h2v4h2v3h2v4h-2v18h2v-7h-1v-3h2v-4h2v-5h1v5h2v4h2v3h-1v13h4v-8h-1v-4h2v-3h2v-5h1v5h2v3h2v4h-1v17h-19v5h-29v3z"/>
+                    <path fill="#704ec4" d="M216 54h2v13h-2zM228 43h2v16h-2zM239 32h3v17h-3zM254 43h2v10h-2zM265 48h2v10h-2z"/>
+                    <path fill="#ff7280" d="M244 9V2h4v2h5v3h-5v2zM231 26v-5h4v1h3v2h-5v2z"/>
+                    <path fill="#ffcd62" d="M219 55h2v3h-2zM232 44h2v4h-2zM244 34h2v4h-2zM244 42h2v3h-2zM257 46h1v3h-1zM268 49h1v3h-1zM234 54h2v3h-2z"/>
+                    <path fill="#131542" d="M0 67h14v5h11v4h15v6h9v-8h-3v-4h3v-5h2v-4h2v4h2v5h3v4h-3v11h15v3h11v4h17v2h32v-2h33v-4h13v-4h18v-5h9v-3h8v-5h7v-6h8v-4h13v-6h13v-3h6v5h10v-3h6v-5h14v51H0z"/>
+                    <path fill="#0a0f35" d="M0 77h8v-3h6v5h9v5h12v4h14v4h15v5h91v-3h27v-3h11v-3h15v-5h7v-3h14v-5h12v-8h11v-5h22v-5h14v43H0z"/>
+                    <path stroke="#ab95ff" stroke-width="1.5" fill="none" d="M171 100h12v-3h9v-3h10v-4h15v-3h5v-3h-10v-3h-7v-2h9v-3h6v-3h6v-4h7v-3h5v-3h8"/>
+                    <path fill="#ffc857" d="M26 84h2v2h-2zM32 86h1v2h-1zM199 78h1v2h-1zM230 70h2v2h-2zM253 62h1v1h-1zM268 67h2v3h-2zM275 65h2v2h-2z"/>
+                  </svg>
                   <div class="detail-head">
                     <strong id="equipmentDetailName">战斗播报</strong>
                     <span class="film-badge inline-film-badge" id="filmCountBadge">胶卷 1.0</span>
                     <div class="detail-actions" id="equipmentActions" hidden>
+                      <button class="secondary-button detail-action" id="setupModelBtn" type="button" aria-haspopup="dialog" aria-controls="secondaryArea" hidden>设置鉴定台</button>
                       <button class="ghost-button detail-action" id="photoActionBtn" type="button">拍照</button>
                       <button class="primary-button detail-action" id="analyzePhotoBtn" type="button">鉴定</button>
                       <button class="ghost-button detail-action" id="savePhotoBtn" type="button">保存</button>
@@ -78,6 +95,7 @@
                   </div>
                   <div class="detail-stats" id="equipmentDetailStats"></div>
                   <div class="detail-body" id="equipmentDetailBody">
+                    <span class="mode-art" id="modeArt" aria-hidden="true" hidden></span>
                     <div class="detail-desc" id="equipmentDetailDesc">选中空装备格，拍下身边物品开始鉴定。</div>
                     <button class="pending-photo-preview" id="pendingPhotoPreview" type="button" hidden aria-label="查看待鉴定照片">
                       <img id="pendingPhotoImage" alt="待鉴定照片">
@@ -89,243 +107,355 @@
                       <img id="equipmentDetailImage" alt="装备大图">
                     </button>
                   </div>
+                  <p class="item-error" id="itemError" role="status" hidden></p>
+                  <div class="gear-impact" id="gearImpact" aria-live="polite" hidden></div>
                   <p class="desktop-input-hint" id="desktopInputHint">桌面端可把图片拖到这里，或点击信息框后按 Ctrl+V 粘贴图片。</p>
-                  <span id="loadingState"></span>
+                  <span id="loadingState" role="status"></span>
                   <ol id="battleLog"></ol>
                 </article>
               </div>
             </section>
 
-            <section class="secondary-area is-collapsed" id="secondaryArea" aria-label="次要面板">
-              <section class="info-panel secondary-content" data-secondary-panel="info" aria-label="冒险手册" hidden>
-                <div class="secondary-head">
-                  <div class="info-head-actions">
-                    <div class="info-tabs" role="tablist" aria-label="冒险手册分类">
-                      <button class="info-tab-button" type="button" data-info-tab="bestiary" role="tab" aria-selected="true">图鉴</button>
-                      <button class="info-tab-button" type="button" data-info-tab="photo" role="tab" aria-selected="false">装备</button>
-                      <button class="info-tab-button" type="button" data-info-tab="battle" role="tab" aria-selected="false">战斗</button>
-                      <button class="info-tab-button" type="button" data-info-tab="about" role="tab" aria-selected="false">作者</button>
-                    </div>
-                    <button class="ghost-button" type="button" data-panel-target="none">收起</button>
-                  </div>
-                </div>
-
-                <div class="info-pages">
-                  <div class="info-page" data-info-page="about" hidden>
-                    <div class="info-grid about-info-grid">
-                      <article class="info-block wide-info author-qr-card">
-                        <div class="author-links">
-                          <div>
-                            <p class="author-inline"><strong>作者</strong><a href="https://xhslink.com/m/A2DFslJF4mb" target="_blank" rel="noreferrer">落星峦</a></p>
-                            <p class="author-inline author-games-link"><a href="https://kw66.github.io/games/" target="_blank" rel="noreferrer">作者游戏合集</a></p>
-                          </div>
-                          <div class="project-social-card">
-                            <p><a href="https://github.com/kw66/photo-hero" target="_blank" rel="noreferrer"><span>项目地址</span><em>（求个star⭐）</em></a></p>
-                            <p><a href="http://xhslink.com/o/17XFWimxM94" target="_blank" rel="noreferrer"><span>小红书交流帖</span><em>（求点赞❤️）</em></a></p>
-                          </div>
-                        </div>
-                        <div class="group-qr" aria-label="小红书交流群二维码">
-                          <img id="groupQrImage" data-src="./assets/info/xiaohongshu-group-qr.jpg" alt="游戏小红书交流群二维码" loading="lazy" decoding="async">
-                          <span>加入小红书交流群</span>
-                        </div>
-                      </article>
-                      <article class="info-block wide-info global-stats-block">
-                        <h3>勇者足迹</h3>
-                        <div id="globalStatsPanel" class="global-stats-panel" aria-live="polite"></div>
-                        <p class="global-stats-note" id="globalStatsStatus">正在翻开塔外旧账...</p>
-                      </article>
-                    </div>
-                  </div>
-
-                  <div class="info-page" data-info-page="photo" hidden>
-                    <div class="info-grid">
-                      <article class="info-block wide-info hero-info-block">
-                        <h3>带一件装备进塔</h3>
-                        <p>照片勇者拍下身边小物，画图勇者亲手画出主体，祈愿勇者则向祈愿星许愿。三种方式共用装备格和消耗数量，随时切换也不会改变已经获得的装备。</p>
-                      </article>
-                      <article class="info-block wide-info">
-                        <h3>拍清主角</h3>
-                        <p>镜头凑近点，让东西一眼就能认出来。工具、杯子、玩具、文具、零食、小摆件、小盆栽都能当主角；桌面和房间只是背景，别让它们抢了镜。</p>
-                      </article>
-                      <article class="info-block wide-info">
-                        <h3>画出轮廓</h3>
-                        <p>画的时候先把主体画清楚：轮廓完整、线条连得上、颜色分得开，拿到的属性就越贴合。图里写的字不算数，塔只看你画了什么。</p>
-                      </article>
-                      <article class="info-block wide-info">
-                        <h3>点亮鉴定台</h3>
-                        <p>右上角的鉴定台亮了，照片和画才能被塔读懂。祈愿勇者不需要鉴定台，祈愿会直接生成装备。</p>
-                      </article>
-                      <article class="info-block wide-info">
-                        <h3>向星光祈愿</h3>
-                        <p>祈愿勇者每次消耗 1 颗祈愿星，从武器、防具、饰物和塔中奇物里随机唤来一件装备；名称、属性与词条会一起重抽。</p>
-                      </article>
-                    </div>
-                  </div>
-
-                  <div class="info-page" data-info-page="battle" hidden>
-                    <div class="info-grid">
-                      <article class="info-block wide-info hero-info-block">
-                        <h3>这一层先挑谁</h3>
-                        <p>普通楼层会翻出 3 只怪。挑一只打最稳，多选赚得多、也更容易翻车；不想冒险，绕过这层也行。</p>
-                      </article>
-                      <article class="info-block wide-info">
-                        <h3>先看损失</h3>
-                        <p>出手前先看清牌上的攻、防、速、胶卷掉落和预估损失。写着会倒下，就别指望硬撑过去。</p>
-                      </article>
-                      <article class="info-block wide-info">
-                        <h3>勇者的底气</h3>
-                        <p>攻击高伤得狠，防御高挨得轻，速度高出手更勤。双方同时该动时，勇者先动；护盾替你挡第一下，吸血和回复负责续命。</p>
-                      </article>
-                      <article class="info-block wide-info">
-                        <h3>别忽略特性</h3>
-                        <p>有的怪无视防御，有的压制你的吸血或回复，还有的会清盾、喊帮手、越打越凶。看到一长串特性，先想好是速战速决，还是干脆绕开。</p>
-                      </article>
-                      <article class="info-block wide-info">
-                        <h3>塔门与强敌</h3>
-                        <p>魔塔一共 40 层。第 10、20、30、40 层有守门者，不打倒就上不去；第 25、35、38 层的强敌可以绕开。硬拖到回合上限也能脱身，但奖励就留在塔里了。</p>
-                      </article>
-                      <article class="info-block wide-info">
-                        <h3>暗门里的求救声</h3>
-                        <p>每 10 层藏着一处暗门。第 5 层之后，普通楼层偶尔会有较强的怪守着门；打倒它，下一层就先拐进隐藏层。隐藏层要三张牌都点亮才开战，只要解决两边的看守即可；拖到上限会继续往上，但这次救援就失败了。救出公主，再打倒魔王，才是真结局。</p>
-                      </article>
-                      <article class="info-block wide-info">
-                        <h3>补给、形态、奖励</h3>
-                        <p>胶卷、画布和祈愿星都是换下一件装备的机会。普通怪通常掉 0.1，单体 Boss 掉 0.3；有些 Boss 倒下后还会翻出奖励牌。形态攒满 10 点经验，会在战斗后进化。</p>
-                      </article>
-                    </div>
-                  </div>
-
-                  <div class="info-page" data-info-page="bestiary">
-                    <div class="monster-bestiary" id="monsterBestiaryContent"></div>
-                  </div>
-                </div>
-              </section>
-
-              <section class="forms-panel secondary-content" data-secondary-panel="forms" aria-label="角色形态" hidden>
-                <div class="secondary-head">
-                  <div>
-                    <h2>角色形态<span class="form-resource-count" id="formResourceCount">（胶卷 0.0）</span></h2>
-                  </div>
-                  <button class="ghost-button" type="button" data-panel-target="none">收起</button>
-                </div>
-                <div class="form-grid" id="formGrid"></div>
-              </section>
-
-              <section class="music-panel secondary-content" data-secondary-panel="music" aria-label="音乐设置" hidden>
-                <div class="secondary-head">
-                  <div>
-                    <h2>音乐设置</h2>
-                  </div>
-                  <button class="ghost-button" type="button" data-panel-target="none">收起</button>
-                </div>
-                <div class="sound-control-grid">
-                  <label class="sound-toggle-row">
-                    <span>音效</span>
-                    <input id="sfxEnabledInput" type="checkbox" checked>
-                  </label>
-                  <label class="sound-slider-row">
-                    <span>音效音量</span>
-                    <input id="sfxVolumeInput" type="range" min="0" max="100" value="45">
-                    <strong id="sfxVolumeText">45%</strong>
-                  </label>
-                  <label class="sound-toggle-row">
-                    <span>背景音乐</span>
-                    <input id="bgmEnabledInput" type="checkbox" checked>
-                  </label>
-                  <label class="sound-slider-row">
-                    <span>音乐音量</span>
-                    <input id="bgmVolumeInput" type="range" min="0" max="100" value="35">
-                    <strong id="bgmVolumeText">35%</strong>
-                  </label>
-                </div>
-                <p class="sound-now-playing" id="nowPlayingText">正在播放：塔内回声</p>
-              </section>
-
-              <section class="config-panel secondary-content" id="configPanel" data-secondary-panel="config" aria-label="鉴定配置" hidden>
-                <div class="secondary-head">
-                  <div>
-                    <h2>鉴定</h2>
-                  </div>
-                  <button class="ghost-button" type="button" data-panel-target="none">收起</button>
-                </div>
-
-                <p class="config-intro">默认体验免配置，直接使用公共鉴定台。切换到其它服务商或自定义时，再填写地址、模型和 Key；Key 只保存在你的本地浏览器。</p>
-
-                <div class="preset-row" aria-label="模型预设">
-                  <button class="preset-button" type="button" data-preset="experience">体验</button>
-                  <button class="preset-button" type="button" data-preset="siliconflow">硅基流动</button>
-                  <button class="preset-button" type="button" data-preset="xiaomi">小米</button>
-                  <button class="preset-button" type="button" data-preset="zhipu">智谱</button>
-                  <button class="preset-button" type="button" data-preset="micu">米醋</button>
-                  <button class="preset-button" type="button" data-preset="custom">自定义</button>
-                </div>
-                <p class="preset-note" id="presetNote" hidden></p>
-                <div class="provider-links" id="providerLinks" aria-label="官方 API 链接"></div>
-
-                <div class="config-grid">
-                  <label>
-                    <span>API Base URL</span>
-                    <input id="baseUrlInput" type="url" autocomplete="off" placeholder="选择预设或手动填写">
-                  </label>
-                  <label id="presetModelField">
-                    <span>Model</span>
-                    <select id="modelInput"></select>
-                  </label>
-                  <label class="custom-model-field" id="customModelField" hidden>
-                    <span>Model</span>
-                    <input id="customModelInput" type="text" autocomplete="off" placeholder="例如 Qwen/Qwen3.6-35B-A3B">
-                  </label>
-                  <label id="reasoningEffortField" hidden>
-                    <span>推理强度（仅 GPT）</span>
-                    <select id="reasoningEffortInput">
-                      <option value="">默认（不发送）</option>
-                      <option value="low">low（低）</option>
-                      <option value="medium">medium（中）</option>
-                      <option value="high">high（高）</option>
-                      <option value="xhigh">xhigh（极高）</option>
-                      <option value="max">max（最大）</option>
-                      <option value="ultra">ultra（超高）</option>
-                    </select>
-                  </label>
-                  <label class="wide-field">
-                    <span>API Key</span>
-                    <div class="secret-field">
-                      <input id="apiKeyInput" type="password" autocomplete="off" placeholder="sk-...">
-                      <button class="secret-toggle" id="toggleKeyBtn" type="button" aria-label="显示 API Key">
-                        <svg class="eye-icon" aria-hidden="true" viewBox="0 0 24 24">
-                          <path class="eye-outline" d="M2.2 12s3.5-6 9.8-6 9.8 6 9.8 6-3.5 6-9.8 6-9.8-6-9.8-6Z"></path>
-                          <circle class="eye-pupil" cx="12" cy="12" r="2.7"></circle>
-                          <path class="eye-slash" d="M4.5 20 19.5 4"></path>
-                        </svg>
-                        <span class="visually-hidden">显示 API Key</span>
-                      </button>
-                    </div>
-                  </label>
-                </div>
-
-                <p class="privacy-note">图片会自动压缩，模型参数使用游戏内置默认值。自定义接口仍需支持图片输入和浏览器 CORS。</p>
-                <div class="config-actions">
-                  <button class="secondary-button" id="saveConfigBtn" type="button">保存配置</button>
-                  <button class="primary-button" id="testChatBtn" type="button">测试图文模型</button>
-                </div>
-                <div class="chat-test">
-                  <div class="chat-result" id="chatResult">还没有测试结果。</div>
-                </div>
-              </section>
-
-            </section>
             <div class="floor-action-row" aria-label="楼层和战斗操作">
               <strong id="floorText">第 1 / 40 层</strong>
               <button class="secondary-button speed-button" id="battleSpeedBtn" type="button" aria-label="切换战斗倍速">×1</button>
               <button class="secondary-button flee-button" id="fleeBtn" type="button">逃跑</button>
               <button class="primary-button" id="attackBtn" type="button">战斗</button>
+              <button class="primary-button" id="finishBattleBtn" type="button" title="跳过动画，按剩余回合结算胜负" hidden>
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M1 2l7 6-7 6zm7 0 7 6-7 6z"/></svg>立即结算
+              </button>
             </div>
 
             <div class="enemy-field" id="enemyField" aria-label="敌人列表"></div>
+            <button class="battle-readout" id="battleReadout" type="button" aria-haspopup="dialog" hidden></button>
           </section>
         </div>
       </section>
     </main>
+
+    <dialog class="game-dialog secondary-area is-collapsed" id="secondaryArea" aria-labelledby="panelTitle">
+      <header class="dialog-heading">
+        <svg class="dialog-sky" viewBox="0 0 252 40" preserveAspectRatio="xMaxYMax meet" aria-hidden="true" shape-rendering="crispEdges">
+          <path fill="#7160df" opacity=".62" d="M2 39h15v-2h7v-2h4v-2h7v-3h9v-2h7v3h5v2h6v1h15v-2h6v-4h4v-3h5v-2h9v3h4v2h11v2h8v-2h8v-3h8v-2h4v-2h5v-3h8v4h6v3h7v3h12v5h10v-3h12v-3h11v-4h10v-2h6v-2h8v4h4v3h9v14H2z"/>
+          <path fill="#3b3ba5" d="M6 40h30v-3h13v-2h10v2h23v-2h5v-3h9v-2h7v-2h4v3h5v2h10v2h11v-3h5v-4h9v-4h4v-2h7v6h7v3h14v6h18v-2h9v-3h12v-4h5v-2h13v3h5v3h12v8z"/>
+          <path fill="#ffec96" d="M136 4h4v1h-2v2h-2v5h1v2h2v1h4v-1h2v-1h1v2h-2v2h-2v1h-7v-1h-2v-2h-2v-2h-1V8h1V6h2V5h3z"/>
+          <path fill="#ffde73" d="M33 15h1v3h3v1h-3v3h-1v-3h-3v-1h3zM113 6h1v2h2v1h-2v2h-1V9h-2V8h2zM168 12h1v2h2v1h-2v2h-1v-2h-2v-1h2zM223 8h1v2h2v1h-2v2h-1v-2h-2v-1h2z"/>
+          <path fill="#a7ecff" d="M8 25h1v1H8zM53 9h2v2h-2zM70 23h1v1h-1zM94 12h1v1h-1zM122 20h2v2h-2zM156 6h1v1h-1zM179 19h1v1h-1zM208 9h1v1h-1zM237 14h2v2h-2z"/>
+          <path fill="#4d92ef" d="M55 25h5v-2h6v-2h5v-2h6v-2h6v-2h6v-1h-3v2h-6v2h-6v2h-6v2h-5v2h-5v2h-3z"/>
+          <path fill="#c3f8ff" d="M55 22h1v2h3v2h-3v2h-2v-2h-2v-2h3z"/>
+          <path fill="#101439" d="M54 40h39v-2h25v-1h8v-1h7v-1h11v1h8v2h13v-2h10v-2h5v-6h-1v-2h1v-2h1v-3h1v3h1v2h1v2h-1v5h4V22h-1v-2h1v-3h2v-3h1v3h2v3h1v2h-1v8h3V16h-1v-2h1v-3h2V7h1V4h1v3h1v4h2v3h1v2h-1v14h3v-5h-1v-2h1v-2h1v-3h1v3h1v2h1v2h-1v7h4v-2h3v3h4v4h6v-2h8v4h19v1z"/>
+          <path fill="#fc8aa2" d="M198 4V1h5v1h3v2h-4V3h-3v1zM189 14v-3h4v1h2v1h-5v1z"/>
+          <path fill="#ffd976" d="M181 29h1v2h-1zM189 24h1v2h-1zM197 18h2v3h-2zM197 24h2v3h-2zM206 27h1v2h-1zM191 33h1v1h-1zM168 37h2v1h-2z"/>
+        </svg>
+        <h2 id="panelTitle">冒险手册</h2>
+        <span class="form-count" id="formCount" hidden></span>
+        <button class="dialog-close" type="button" data-panel-target="none" aria-label="关闭" autofocus><svg class="panel-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </header>
+      <div class="panel-content" id="panelContent">
+        <section class="info-panel secondary-content" data-secondary-panel="info" aria-label="冒险手册" hidden>
+          <div class="info-tabs" role="tablist" aria-label="冒险手册分类">
+              <button class="info-tab-button" type="button" data-info-tab="bestiary" data-title="冒险图鉴" role="tab" id="tab-bestiary" aria-controls="page-bestiary" aria-selected="false"><span data-guide-icon="book" aria-hidden="true"></span>图鉴</button>
+              <button class="info-tab-button" type="button" data-info-tab="photo" data-title="装备指南" role="tab" id="tab-photo" aria-controls="page-photo" aria-selected="false"><span data-guide-icon="armor" aria-hidden="true"></span>装备</button>
+              <button class="info-tab-button" type="button" data-info-tab="battle" data-title="战斗规则" role="tab" id="tab-battle" aria-controls="page-battle" aria-selected="false"><span data-guide-icon="sword" aria-hidden="true"></span>战斗</button>
+              <button class="info-tab-button" type="button" data-info-tab="stats" data-title="全站统计" role="tab" id="tab-stats" aria-controls="page-stats" aria-selected="false"><span data-guide-icon="goblet" aria-hidden="true"></span>统计</button>
+              <button class="info-tab-button" type="button" data-info-tab="about" data-title="关于作者" role="tab" id="tab-about" aria-controls="page-about" aria-selected="true"><span data-guide-icon="drawing" aria-hidden="true"></span>作者</button>
+          </div>
+          <div class="info-page" data-info-page="bestiary" id="page-bestiary" role="tabpanel" aria-labelledby="tab-bestiary" hidden>
+            <div class="monster-bestiary" id="monsterBestiaryContent"></div>
+          </div>
+          <div class="info-page guide-page" data-info-page="photo" id="page-photo" role="tabpanel" aria-labelledby="tab-photo" hidden>
+            <nav class="guide-index" aria-label="装备章节">
+              <button type="button" aria-controls="photo-0" aria-pressed="true">获取装备</button>
+              <button type="button" aria-controls="photo-1" aria-pressed="false">穿戴与词条</button>
+              <button type="button" aria-controls="photo-2" aria-pressed="false">分解与重鉴</button>
+            </nav>
+            <section class="guide-body" tabindex="0" id="photo-0" aria-label="获取装备">
+              <p class="guide-lead">塔门口点「全部选择」，带上三份补给。进塔后，点左上角的勇者名字切换玩法，再点空装备格。</p>
+              <article class="guide-row">
+                <span class="guide-icon" data-guide-icon="photo" aria-hidden="true"></span><div><h3>拍照</h3><p>试试拍桌上的杯子。镜头里还有别的东西，就点「圈定主体」把杯子框起来，再点「鉴定」。电脑上也能拖图或粘贴。</p></div>
+              </article>
+              <article class="guide-row">
+                <span class="guide-icon" data-guide-icon="drawing" aria-hidden="true"></span><div><h3>画图</h3><p>画把伞，记得画上弯柄。画好后点「放入装备格」，再点「鉴定」。写在旁边的字不算。</p></div>
+              </article>
+              <article class="guide-row">
+                <span class="guide-icon" data-guide-icon="random" aria-hidden="true"></span><div><h3>祈愿</h3><p>不用设置鉴定台。点「祈愿」，花一颗星就能抽到一件装备，直接穿上。</p></div>
+              </article>
+              <p class="guide-tip">三种玩法共用补给。还剩 2 卷胶卷，切到祈愿就有 2 颗星。</p>
+            </section>
+            <section class="guide-body" tabindex="0" id="photo-1" aria-label="穿戴与词条" hidden>
+              <article class="guide-row">
+                <span class="guide-icon" data-guide-icon="armor" aria-hidden="true"></span><div><h3>能同时用两把剑吗？</h3><p>能。十个格子里的装备一起生效。点一下看属性，再点一下看大图。</p></div>
+              </article>
+              <article class="guide-row">
+                <span class="guide-icon" data-guide-icon="amulet" aria-hidden="true"></span><div><h3>同名词条只算一次</h3><p>两件装备都有「反伤」，只算格子靠前的那一件。两件装备加的攻击、防御等基础属性照常相加。</p></div>
+              </article>
+              <article class="guide-row">
+                <span class="guide-icon" data-guide-icon="lantern" aria-hidden="true"></span><div><h3>词条怎么看？</h3><p>稀有及以上的装备才有机会带特殊词条。有倒计时的词条，每场开战都会重新计数。点「图鉴」里的「词条」可以查到具体效果。</p></div>
+              </article>
+              <article class="guide-row">
+                <span class="guide-icon" data-guide-icon="photo" aria-hidden="true"></span><div><h3>鉴定失败怎么办？</h3><p>失败或取消都不扣补给，回到「待鉴定」就能重试。刷新或重开会清掉还没鉴定的图片。</p></div>
+              </article>
+            </section>
+            <section class="guide-body" tabindex="0" id="photo-2" aria-label="分解与重鉴" hidden>
+              <article class="guide-row">
+                <span class="guide-icon" data-guide-icon="hammer" aria-hidden="true"></span><div><h3>分解装备</h3><p>点「分解」会移除这件装备，返还一部分补给。品质越高，拿回的越多。</p></div>
+              </article>
+              <table class="guide-table" aria-label="每件装备的补给变化">
+                <thead><tr><th>品质</th><th>分解返还</th><th>重鉴定消耗</th></tr></thead>
+                <tbody id="guideCosts"></tbody>
+              </table>
+              <article class="guide-row">
+                <span class="guide-icon" data-guide-icon="compass" aria-hidden="true"></span><div><h3>重鉴定</h3><p>直接点「重鉴定」，只扣表里的差价。照片和画作会用原图或上次的选区，祈愿装备会重抽。失败时保留旧装备。</p></div>
+              </article>
+            </section>
+          </div>
+          <div class="info-page guide-page" data-info-page="battle" id="page-battle" role="tabpanel" aria-labelledby="tab-battle" hidden>
+            <nav class="guide-index" aria-label="战斗章节">
+              <button type="button" aria-controls="battle-0" aria-pressed="true">选怪与出手</button>
+              <button type="button" aria-controls="battle-1" aria-pressed="false">回合与掉落</button>
+              <button type="button" aria-controls="battle-2" aria-pressed="false">首领与暗门</button>
+            </nav>
+            <section class="guide-body" tabindex="0" id="battle-0" aria-label="选怪与出手">
+              <p class="guide-lead">普通层可以选 1 到 3 只怪。<strong>先点谁，先打谁。</strong>你在打第一只时，其他选中的怪也会打你。</p>
+              <section class="order-demo" aria-label="选怪顺序示例">
+                <div class="demo-order" id="demoOrder"></div>
+                <div class="demo-result">
+                  <span id="demoHealth" aria-live="polite"></span>
+                  <button id="swapOrderBtn" type="button">⇄ 换个顺序</button>
+                </div>
+                <small id="demoStats"></small>
+              </section>
+              <article class="guide-row">
+                <span class="guide-icon" data-guide-icon="sword" aria-hidden="true"></span><div><h3>谁先出手？</h3><p>速度越快，出手越多。同时轮到双方时，你先打。你打一下，怪物还一下，算两回合。</p></div>
+              </article>
+              <article class="guide-row">
+                <span class="guide-icon" data-guide-icon="compass" aria-hidden="true"></span><div><h3>战前预估</h3><p>没选怪时，牌上显示单挑结果。选好后，看牌下方的生命变化。点「详情」能看到每回合的伤害和回血。</p></div>
+              </article>
+              <article class="guide-row">
+                <span class="guide-icon" data-guide-icon="boot" aria-hidden="true"></span><div><h3>绕过和逃跑</h3><p>开战前点「绕过」直接上楼。开战后点「逃跑」回到战前，掉的血会补回来，这场的击杀和补给也会撤销。</p></div>
+              </article>
+            </section>
+            <section class="guide-body" tabindex="0" id="battle-1" aria-label="回合与掉落" hidden>
+              <div class="round-strip" id="guideLimits" aria-label="普通层回合上限"></div>
+              <p class="guide-tip">打满回合，剩下的怪会逃走，补给照收。战斗可加速到 ×8，也能点「立即结算」跳过动画，胜负照算。</p>
+              <article class="guide-row">
+                <span class="guide-icon" data-guide-icon="shield" aria-hidden="true"></span><div><h3>护盾和回血</h3><p>每场开战时护盾都会补满。挨打先扣盾，再扣血。打中怪物靠「吸血」回血，挨打后靠「回复」回血。</p></div>
+              </article>
+              <article class="guide-row">
+                <img class="guide-icon" src="./assets/monsters/patrol.png" alt=""><div><h3>留意怪物的特性</h3><p>警卫会在开战时清空你的护盾，法师的攻击无视防御。选怪前看看名字下方那行字。</p></div>
+              </article>
+              <article class="guide-row">
+                <img class="guide-icon" src="./assets/heroes/form-greedy.png" alt=""><div><h3>打怪能拿多少补给？</h3><p>普通怪掉 0.1，首领掉 0.3。财迷形态每只多拿 0.1，生气形态没有掉落。召唤物只算额外加成。</p></div>
+              </article>
+              <article class="guide-row">
+                <img class="guide-icon" src="./assets/heroes/form-hp.png" alt=""><div><h3>形态进化</h3><p>点头像换形态。每打倒一只怪，当前形态得 1 点经验。攒满 10 点，打完这场就会进化。</p></div>
+              </article>
+            </section>
+            <section class="guide-body" tabindex="0" id="battle-2" aria-label="首领与暗门" hidden>
+              <table class="guide-table" aria-label="首领战规则">
+                <thead><tr><th>楼层</th><th>能否绕过</th><th>撑过 200 回合</th></tr></thead>
+                <tbody>
+                  <tr><th>10、20、30</th><td>不能</td><td>上楼</td></tr>
+                  <tr><th>25、35、38</th><td>可以</td><td>上楼</td></tr>
+                  <tr><th>40</th><td>不能</td><td>回到战前</td></tr>
+                </tbody>
+              </table>
+              <article class="guide-row">
+                <span class="guide-icon" data-guide-icon="goblet" aria-hidden="true"></span><div><h3>首领奖励</h3><p>前六场首领战，打赢就能从三张奖励牌里挑一张。只撑满回合拿不到奖励。</p></div>
+              </article>
+              <article class="guide-row">
+                <span class="guide-icon" data-guide-icon="key" aria-hidden="true"></span><div><h3>暗门和救援</h3><p>从第 5 层起，塔里藏着四扇暗门。打倒守门怪就能进去。选中三张牌，点「解救」，150 回合内打倒两名看守。点「离开」或超时，都会错过这次救援。</p></div>
+              </article>
+              <article class="guide-row">
+                <img class="guide-icon" src="./assets/npcs/princess.png" alt=""><div><h3>塔顶的两种结局</h3><p>打败第 40 层的魔王就能通关。想看真结局，记得先去最后一处隐藏层救出公主。</p></div>
+              </article>
+            </section>
+          </div>
+          <div class="info-page" data-info-page="stats" id="page-stats" role="tabpanel" aria-labelledby="tab-stats" hidden>
+            <div id="globalStatsPanel" class="global-stats-panel"></div>
+            <p class="global-stats-note" id="globalStatsStatus" role="status">正在读取统计…</p>
+          </div>
+          <div class="info-page" data-info-page="about" id="page-about" role="tabpanel" aria-labelledby="tab-about">
+            <img class="author-cover" src="./docs/game-cover.webp" width="1586" height="992" alt="图片勇者，随手一拍，万物皆可神装！">
+            <div class="author-credit">
+              <a class="author-name" href="https://xhslink.com/m/A2DFslJF4mb" target="_blank" rel="noopener noreferrer">
+                <span data-guide-icon="drawing" aria-hidden="true"></span>作者<strong>落星峦</strong>
+                <svg class="panel-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19 19 5M7 5h12v12"/></svg>
+              </a>
+              <!-- 交流帖独立于作者主页，后续只需更新这个入口的 href。 -->
+              <a class="author-link" id="xiaohongshuPostLink" href="https://xhslink.com/o/17XFWimxM94" target="_blank" rel="noopener noreferrer">
+                <svg class="panel-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12a4 4 0 0 1 4 4v7a4 4 0 0 1-4 4h-7l-5 4v-4a4 4 0 0 1-4-4V7a4 4 0 0 1 4-4Z"/><path fill="currentColor" stroke="none" d="M12 15 7.9 11a2.7 2.7 0 0 1 3.8-3.8l.3.3.3-.3a2.7 2.7 0 0 1 3.8 3.8Z"/></svg>小红书交流帖
+                <svg class="panel-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+              </a>
+              <a class="author-link" href="https://kw66.github.io/games/" target="_blank" rel="noopener noreferrer"><span data-guide-icon="random" aria-hidden="true"></span>游戏合集<svg class="panel-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></a>
+              <a class="author-link" href="https://github.com/kw66/photo-hero" target="_blank" rel="noopener noreferrer"><svg class="panel-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 6l-5 6 5 6m10-12 5 6-5 6M14 4l-4 16"/></svg>项目源码 · GitHub<svg class="panel-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></a>
+            </div>
+          </div>
+        </section>
+
+        <section class="forms-panel secondary-content" data-secondary-panel="forms" aria-label="角色形态" hidden>
+          <article class="form-showcase" id="formShowcase" aria-label="形态详情">
+            <div class="form-scene" aria-hidden="true">
+              <svg class="form-hills" viewBox="0 0 176 94" preserveAspectRatio="none" shape-rendering="crispEdges">
+                <path fill="currentColor" opacity=".32" d="M0 9h10v6h9v8h8v9h9v6h11v6h14v5h16v5h19v-7h11v-4h10v-7h8v-5h9v-4h5v-6h8v-8h3V8h8v8h7v6h11v72H0z"/>
+                <path fill="#1a2363" opacity=".75" d="M0 24h13v6h7v6h6v7h5v7h8v5h12v4h10v8h52v-9h13v-6h8v-6h6v-8h7v-6h10v-5h8v-6h11v73H0z"/>
+                <path fill="#0d153b" d="M0 55h8v-8h3v-6h2v6h3v8h6v5h8v6h10v4h97v-5h12v-6h11v-8h4v-9h2v9h5v-5h5v48H0z"/>
+                <path fill="#404388" d="M30 76h10v-4h15v-4h66v4h15v4h10v7h-8v5h-14v4H52v-4H38v-5h-8z"/>
+                <path fill="#8d93d9" d="M30 75h11v-4h13v-3h68v3h13v4h11v3h-12v4h-12v2H54v-2H42v-4H30z"/>
+                <path fill="#272959" d="M44 76h12v-3h64v3h12v2h-13v2H56v-2H44zM58 85h3v6h-3zM115 85h3v6h-3zM86 85h4v7h-4z"/>
+                <path fill="currentColor" d="M34 76h9v2h-9zM43 78h12v2H43zM55 80h66v2H55zM121 78h12v2h-12zM133 76h9v2h-9zM86 84h4v4h-4z"/>
+              </svg>
+              <img id="formArt" alt="">
+            </div>
+            <div class="form-profile" id="formProfile"></div>
+          </article>
+          <div class="form-grid" id="formGrid" role="group" aria-label="选择角色形态"></div>
+          <p class="form-hint" id="formHint" role="status"></p>
+        </section>
+
+        <section class="music-panel secondary-content" data-secondary-panel="music" aria-label="音效设置" hidden>
+          <div class="sound-control-grid">
+            <label class="sound-toggle-row">
+              <span>音效</span>
+              <input id="sfxEnabledInput" type="checkbox" checked>
+            </label>
+            <label class="sound-slider-row">
+              <span>音效音量</span>
+              <input id="sfxVolumeInput" type="range" min="0" max="100" value="45">
+              <strong id="sfxVolumeText">45%</strong>
+            </label>
+            <label class="sound-toggle-row">
+              <span>背景音乐</span>
+              <input id="bgmEnabledInput" type="checkbox" checked>
+            </label>
+            <label class="sound-slider-row">
+              <span>音乐音量</span>
+              <input id="bgmVolumeInput" type="range" min="0" max="100" value="35">
+              <strong id="bgmVolumeText">35%</strong>
+            </label>
+          </div>
+          <p class="sound-now-playing" id="nowPlayingText">正在播放：塔内回声</p>
+        </section>
+
+        <section class="config-panel secondary-content" id="configPanel" data-secondary-panel="config" aria-label="鉴定配置" hidden>
+          <div class="preset-row" role="group" aria-label="鉴定方式">
+            <button class="preset-button" type="button" data-preset="deepseek">DeepSeek</button>
+            <button class="preset-button" type="button" data-preset="custom">自定义 API</button>
+            <button class="preset-button" type="button" data-preset="ollama">本地模型</button>
+          </div>
+          <div class="appraisal-bench">
+            <div class="bench-sigil" aria-hidden="true">
+              <svg class="bench-base" viewBox="0 0 80 60" shape-rendering="crispEdges">
+                <path fill="currentColor" opacity=".18" d="M22 8h3v3h3v3h2v5h3v3h4v-8h3v-4h2v7h3v6h3v-3h5v-6h2v-4h3v10h-3v10h-4v8h-3v5H32v-6h-3v-7h-3V20h-4z"/>
+                <path fill="#090d2e" d="M6 43h5v-2h7v-3h7v-2h30v2h7v3h7v2h5v6h-5v2h-4v5H53v-2H27v2H15v-5h-4v-2H6z"/>
+                <path fill="#4758ad" d="M10 43h6v-2h8v-2h32v2h8v2h6v6h-7v5h-8v-2H25v2h-8v-5h-7z"/>
+                <path fill="#9bcbff" d="M9 44h8v-2h8v-2h30v2h8v2h8v2h-8v1h-9v1H26v-1h-9v-1H9z"/>
+                <path fill="#1d235b" d="M17 44h8v-2h30v2h8v1h-9v1H26v-1h-9zM20 49h5v3h-5zM55 49h5v3h-5z"/>
+                <path fill="#ffc04a" d="M12 48h7v1h6v1h30v-1h6v-1h7v1h-6v2h-8v1H26v-1h-8v-2h-6z"/>
+                <path fill="currentColor" d="M21 41h6v-1h26v1h6v2h-6v1H27v-1h-6zM39 48h2v1h2v2h-2v2h-2v-2h-2v-2h2z"/>
+                <path fill="#fffaca" d="M30 41h20v2H30zM39 49h2v2h-2zM12 18h1v3h3v1h-3v3h-1v-3H9v-1h3zM60 24h2v3h3v1h-3v3h-2v-3h-3v-1h3zM27 6h1v2h2v1h-2v2h-1V9h-2V8h2z"/>
+                <path fill="#ffd769" d="M20 33h2v2h-2zM64 13h1v2h2v1h-2v2h-1v-2h-2v-1h2zM52 6h2v2h-2zM13 39h2v2h-2z"/>
+              </svg>
+              <span class="bench-relic" id="benchRelic"></span>
+            </div>
+            <div class="bench-model" id="fixedModelField">
+              <span>鉴定模型<svg class="panel-icon" viewBox="0 0 24 24" aria-label="固定型号"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/></svg></span>
+              <strong id="fixedModelName"></strong>
+            </div>
+            <label class="bench-model" id="presetModelField" hidden>
+              <span id="localModelLabel">Ollama · 需自行安装</span>
+              <select id="modelInput" aria-label="本地模型，按预估能力从强到弱排列" aria-describedby="localModelAdvice"></select>
+            </label>
+            <label class="bench-model" id="customModelField" hidden>
+              <span>模型名称</span>
+              <input id="customModelInput" type="text" autocomplete="off" placeholder="服务商提供的模型名">
+            </label>
+          </div>
+          <p class="local-model-advice" id="localModelAdvice" hidden></p>
+          <div class="config-grid">
+            <label class="wide-field" id="baseUrlField" hidden>
+              <span>接口地址</span>
+              <input id="baseUrlInput" type="url" autocomplete="off" placeholder="https://example.com/v1">
+            </label>
+            <label id="reasoningEffortField" hidden>
+              <span>推理强度</span>
+              <select id="reasoningEffortInput">
+                <option value="">默认（不发送）</option>
+                <option value="low">low（低）</option>
+                <option value="medium">medium（中）</option>
+                <option value="high">high（高）</option>
+                <option value="xhigh">xhigh（极高）</option>
+                <option value="max">max（最大）</option>
+                <option value="ultra">ultra（超高）</option>
+              </select>
+            </label>
+            <div class="wide-field" id="apiKeyField">
+              <div class="key-caption">
+                <label for="apiKeyInput">API Key</label>
+                <a href="https://platform.deepseek.com/api_keys" target="_blank" rel="noopener noreferrer" id="getKeyLink">获取 Key ↗</a>
+              </div>
+              <div class="secret-field">
+                <input id="apiKeyInput" type="password" autocomplete="off" placeholder="填入你的 API Key">
+                <button class="secret-toggle" id="toggleKeyBtn" type="button" aria-label="显示 API Key">
+                  <svg class="eye-icon" aria-hidden="true" viewBox="0 0 24 24">
+                    <path class="eye-outline" d="M2.2 12s3.5-6 9.8-6 9.8 6 9.8 6-3.5 6-9.8 6-9.8-6-9.8-6Z"></path>
+                    <circle class="eye-pupil" cx="12" cy="12" r="2.7"></circle>
+                    <path class="eye-slash" d="M4.5 20 19.5 4"></path>
+                  </svg>
+                  <span class="visually-hidden">显示 API Key</span>
+                </button>
+              </div>
+            </div>
+          </div>
+          <div class="config-options">
+            <label><input id="rememberKey" type="checkbox"><span>记住 Key（本机明文保存）</span></label>
+          </div>
+          <details class="config-help" id="configHelp">
+            <summary><span id="helpTitle">使用说明</span><span id="configPrivacy"></span></summary>
+            <div class="local-setup" id="localSetup" hidden>
+              <p>安装并启动 <a href="https://ollama.com/download" target="_blank" rel="noopener noreferrer">Ollama ↗</a>，在电脑终端运行下方命令。下载完成后，点「测试识图」。</p>
+              <div class="model-command">
+                <code id="modelPull"></code>
+                <button id="copyPullBtn" type="button" aria-live="polite">复制</button>
+              </div>
+            </div>
+            <p id="presetNote"></p>
+            <p>测试用游戏自带图片。鉴定发压缩图，圈定后只发选区。疑似重复时，加发同一服务鉴定过的旧图。</p>
+            <p>通关后发装备名、属性和战绩写塔史，不发图片。失败时用本地结局。</p>
+            <p id="keyPrivacy">未勾选「记住 Key」时，刷新即清除。</p>
+            <div class="provider-links" id="providerLinks" aria-label="官方链接"></div>
+          </details>
+          <div class="config-actions">
+            <button class="secondary-button" id="testChatBtn" type="button">测试识图</button>
+            <button class="primary-button" id="saveConfigBtn" type="button">保存配置</button>
+          </div>
+          <div class="chat-result" id="chatResult" role="status"></div>
+        </section>
+      </div>
+    </dialog>
+
+    <dialog class="game-dialog reset-dialog" id="resetDialog" aria-labelledby="resetTitle" aria-describedby="resetMessage">
+      <div class="reset-intro">
+        <img id="resetHero" alt="" width="58" height="58">
+        <div>
+          <h2 id="resetTitle">要重开这一局吗？</h2>
+          <p id="resetMessage">本局进度、装备图和塔史将被清空。</p>
+        </div>
+      </div>
+      <form method="dialog" class="reset-actions">
+        <button type="submit" value="cancel" autofocus>取消</button>
+        <button type="button" id="resetConfirmBtn">确认重开</button>
+      </form>
+    </dialog>
+
+    <dialog class="game-dialog forecast-dialog" id="forecastDialog" aria-labelledby="forecastTitle">
+      <form method="dialog">
+        <h2 id="forecastTitle">战前预估</h2>
+        <button class="dialog-close" value="close" aria-label="关闭战前预估" autofocus><svg class="panel-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </form>
+      <p id="forecastOverview"></p>
+      <ol id="forecastSteps"></ol>
+    </dialog>
 
     <div class="image-viewer" id="imageViewer" hidden aria-label="关闭装备大图">
       <img id="imageViewerImage" alt="装备大图">
@@ -378,6 +508,8 @@
       </section>
     </div>
 
-    <script defer src="./app.js?v=20260805-refund-balance"></script>
+    <script defer src="./pixel-art.js?v=20261229a"></script>
+    <script defer src="./battle.js?v=20261228b"></script>
+    <script defer src="./app.js?v=20261229d"></script>
   </body>
 </html>

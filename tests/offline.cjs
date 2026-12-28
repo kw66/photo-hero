@@ -1,0 +1,233 @@
+// node tests/offline.cjs   (需要 Playwright，Windows 默认使用 Edge)
+// 只用临时浏览器。本地文件由 route 返回，禁止一切外部请求，含鉴定、统计和外链。
+const assert = require("node:assert/strict");
+const path = require("node:path");
+const { chromium } = require("playwright");
+
+async function run() {
+  const browser = await chromium.launch({
+    channel: process.env.BROWSER_CHANNEL || (process.platform === "win32" ? "msedge" : undefined),
+    args: ["--mute-audio", "--disable-background-networking"],
+  });
+  try {
+    const root = path.resolve(__dirname, "..");
+    const origin = "https://photo-hero.invalid";
+    const ctx = await browser.newContext({ serviceWorkers: "block", viewport: {width: 1280, height: 720} });
+    await ctx.route("**/*", (route) => {
+      const url = new URL(route.request().url());
+      const file = decodeURIComponent(url.pathname.slice(1));
+      if (url.origin !== origin || route.request().method() !== "GET" ||
+          !/^(index\.html|styles\.css|app\.js|pixel-art\.js|battle\.js|assets\/[\w./-]+|docs\/game-cover\.webp)$/.test(file) ||
+          file.includes("..")) return route.abort();
+      return route.fulfill({ path: path.join(root, file) });
+    });
+    const page = await ctx.newPage();
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+    page.setDefaultTimeout(12000);
+    const ready = () => page.waitForSelector("body:not(.is-booting)");
+    const reload = async () => { await page.reload(); await ready(); };
+    const read = fn => page.evaluate(fn);
+    await page.goto(origin + "/index.html");
+    await ready();
+    await page.locator(".intro-reward-card").last().click();
+    await page.click("#attackBtn");
+    assert.deepEqual(await read(() => [state.floor, getIntroRewardSelection().length, getFilmCount()]), [0, 3, 0]);
+    await reload();
+    await page.click("#attackBtn");
+    assert.deepEqual(await read(() => [state.floor, getFilmCount()]), [1, 3]);
+    await page.locator(".enemy-card").first().click();
+    await page.click("#battleReadout");
+    assert.match(await page.locator("#forecastOverview").innerText(), /80 → 59/);
+    await page.keyboard.press("Escape");
+    console.log("ok  全选、读档、开局资源、单挑预估");
+
+    // 定向抽取三件祈愿装备，沿用游戏本身的属性分配与战斗流程。
+    assert.deepEqual(await read(() => {
+      state.playMode = "random";
+      const rng = Math.random;
+      const draws = [
+        [.70,.01,.92,.48,.55,.55,.55,.55],
+        [.38,.26,.02,.98,.01,.66,.98],
+        [.94,.01,.23,.40,.9,.28,.9,.9],
+      ];
+      try {
+        draws.forEach((values,index) => {
+          Math.random = () => values.shift() ?? rng();
+          state.selectedSlotIndex = index;
+          state.selectedItemId = "";
+          if (!wishForRandomEquipment()) throw Error("祈愿未成功");
+        });
+      } finally { Math.random = rng; }
+      render();
+      return [state.inventory.filter(Boolean).map(i => i.itemName), getPlayerStats().shield,
+        getBattlePreview().summary.reflectKill, els.battleReadout.textContent.includes("反伤击杀")];
+    }), [["夜星护符","塔卫胸甲","星轨提灯"], 11, true, true]);
+    assert.deepEqual(await read(() => {
+      beginBattle(getSelectedEnemies());
+      resolveBattleAction();
+      resolveBattleAction();
+      saveGame();
+      return [state.player.shield, state.battleClock.round, state.battleSnapshot.player.shield];
+    }), [7,3,11]);
+    await reload();
+    assert.deepEqual(await read(() => [state.player.shield, state.battleClock.round, els.attackBtn.textContent]), [7,3,"继续战斗"]);
+    await page.click("#attackBtn");
+    await page.waitForFunction(() => state.autoBattleTimer);
+    await page.click("#fleeBtn");
+    assert.deepEqual(await read(() => [state.player.hp, state.player.shield, getFilmCount(), state.runKills.total]), [80,11,0,0]);
+    const data = await read(() => {
+      beginBattle([state.enemies[0]]);
+      while (!resolveBattleAction()) {}
+      saveGame();
+      return [state.player.hp, getFilmCount(), state.runKills.total, state.pendingFloorAdvance];
+    });
+    assert.deepEqual(data, [85,0.1,1,true]);
+    await reload();
+    assert.deepEqual(await read(() => [state.floor, state.player.hp, state.runKills.total]), [2,85,1]);
+    console.log("ok  反伤最后一击、战中续读、撤退、延迟翻层时刷新");
+
+    const cases = await read(() => {
+      const hooks = window.__photoHeroTestHooks;
+      const results = [];
+      function verify(tag) {
+        const enemies = getAliveCombatEnemies();
+        const ids = enemies.map(e => e.id);
+        const snapshot = () => JSON.stringify([state.player, state.enemies, state.inventory, state.formProgress,
+          state.hiddenLayerState, state.filmRolls, state.filmShards, state.runKills, state.battleReports, localStorage.getItem(STORAGE_KEYS.save)]);
+        const before = snapshot();
+        const { summary } = forecastBattle(ids, {details:true});
+        if (before !== snapshot()) throw Error("预估写入实战 " + tag);
+        const startFilm = getFilmCount(), startKills = state.runKills.total;
+        beginBattle(enemies);
+        for (let n = 0; !resolveBattleAction(); n++) {
+          if (n > 201) throw Error(tag + " 战斗未结束");
+        }
+        const report = state.battleReports.find(r => r.type === "battle");
+        const actual = [state.player.hp, state.player.shield, normalizeFilmAmount(getFilmCount()-startFilm),
+          state.runKills.total - startKills, report.result];
+        const expected = [summary.hp, summary.shield, summary.film, summary.kills,
+          summary.result === "timeout" ? (isBossRewardFloor(report.floor) && !report.hiddenLayer ? "boss-timeout" : "enemy-fled") : summary.result];
+        if (JSON.stringify(actual) !== JSON.stringify(expected)) throw Error(tag + " " + JSON.stringify({actual,expected}));
+        results.push(tag);
+      }
+      for (const floor of [10,20,30]) {
+        resetGame();
+        hooks.setFloor(floor);
+        state.player.baseAtk = 0;
+        state.player.baseDef = 1000;
+        verify("守门超时" + floor);
+        if (!state.pendingFloorAdvance || state.bossReward) throw Error("超时奖励错误");
+      }
+      for (const floor of [1,10,20,25,30,35,38]) {
+        resetGame();
+        hooks.setFloor(floor);
+        state.player.baseAtk = 500;
+        state.player.baseSpeed = 20;
+        setHeroForm("speed");
+        addCurrentFormKill(10);
+        verify("先攻" + floor);
+        if (floor === 1 ? !state.pendingFloorAdvance : !state.bossReward) throw Error("先攻未完成推进 " + floor);
+        if (floor !== 1 && state.runKills.bosses !== 1) throw Error("召唤物不应计入 Boss " + floor);
+      }
+      for (const index of [1,2,3,4]) {
+        resetGame();
+        hooks.setFloor(index * 10 - 1);
+        enterHiddenLayer(index,index * 10);
+        state.player.baseAtk = 500;
+        state.player.baseSpeed = 30;
+        state.player.hp = 40;
+        state.formProgress.hp.kills = 8;
+        render();
+        els.enemyField.lastElementChild.click();
+        const first = state.selectedEnemyIds[0];
+        els.attackBtn.click();
+        if (!canStartSelectedBattle() || state.selectedEnemyIds[0] !== first || state.currentBattle) throw Error("隐藏层全选");
+        verify("解救" + index);
+        if (!isHiddenLayerRescued(index)) throw Error("未解救 " + index);
+      }
+      const keys = ["shieldReflect","sweep","doubleStrikeSpeedDown","killBattleTemp","killDefense","peerless","bloodrage",
+        "takeDamageDefense","heavyStrike","killShield","killMaxHp","lifestealMultiplier","regenMultiplier","killHpBoost"];
+      for (const [n,form] of heroForms.entries()) {
+        resetGame();
+        hooks.setFloor([1,18,23,30,38][n % 5]);
+        setHeroForm(form.id);
+        state.player.baseDef = 5;
+        state.player.baseAtk = 12;
+        state.player.baseShield = 15;
+        state.player.hp = Math.min(40, getPlayerStats().maxHp);
+        state.inventory = createEmptyInventorySlots();
+        keys.filter(k => photoSpecialEffectMap.has(k)).slice(n % 4,n % 4 + 10).forEach((k,i) => {
+          state.inventory[i] = { id: "gear"+i, itemName: k, stats:{}, specialEffects:[k], specialState:{} };
+        });
+        verify(form.id);
+      }
+      resetGame();
+      hooks.setFloor(38);
+      state.player.baseAtk = 0;
+      state.player.baseDef = 1000;
+      state.player.baseRegen = 20;
+      verify("大法师超时");
+      return results;
+    });
+    console.log("ok ", cases.length, "场实战与预估一致，含形态、先攻、暗门及召唤");
+
+    assert.deepEqual(await read(() => {
+      const hooks = window.__photoHeroTestHooks;
+      resetGame();
+      hooks.setFloor(40);
+      markHiddenLayerResolved(4, true);
+      state.player.baseDef = 70;
+      const demon = state.enemies[0];
+      const retry = forecastBattle([demon.id]).summary.retry;
+      beginBattle([demon]);
+      while (!resolveBattleAction()) {}
+      advanceFloor();
+      return [retry, state.floor, state.player.hp, state.enemies[0].hp, state.gameClear, state.careerSummary, hasRescuedPrincess()];
+    }), [true,40,80,100,false,null,true]);
+    await reload();
+    const endings = await read(() => [true,false].map(rescued => {
+      resetGame();
+      window.__photoHeroTestHooks.setFloor(40);
+      if (rescued) markHiddenLayerResolved(4,true);
+      state.player.baseAtk = 500;
+      state.player.baseSpeed = 20;
+      beginBattle(state.enemies);
+      while (!resolveBattleAction()) {}
+      return [state.gameClear, state.careerSummary.snapshot.trueEnding, state.careerSummary.snapshot.bossKillCount];
+    }));
+    assert.deepEqual(endings, [[true,true,1],[true,false,1]]);
+    console.log("ok  魔王超时重试、真结局、普通结局");
+
+    const totals = await read(() => {
+      resetGame();
+      window.__photoHeroTestHooks.setFloor(38);
+      const mage = makeSummonedMage(state.enemies[0], 0);
+      const saved = JSON.parse(localStorage.getItem(STORAGE_KEYS.save));
+      delete saved.runKills;
+      saved.battleReports = [{type:"battle", defeatedTypes:["mage","archmage"], defeatedIds:[mage.id,"38-0-archmage"]},
+        {type:"battle", defeatedIds:["30-0-knightCaptain-summoned-guard-left","30-0-knightCaptain"]}];
+      localStorage.setItem(STORAGE_KEYS.save, JSON.stringify(saved));
+      loadSave();
+      const initial = [state.runKills.total,state.runKills.bosses];
+      for(let i=0;i<30;i++) addBattleEvent("测试战报" + i, "info");
+      saveGame();
+      return initial;
+    });
+    assert.deepEqual(totals,[4,2]);
+    await reload();
+    assert.deepEqual(await read(() => [state.runKills.total,state.runKills.bosses,state.battleReports.length]),[4,2,18]);
+    assert.deepEqual(errors, []);
+    console.log("ok  旧存档迁移、截断战报、召唤物计数");
+    await require("./journey.cjs")(page);
+    await require("./panels.cjs")(page);
+    await require("./instant.cjs")(page);
+    await require("./appraisal.cjs")(page);
+    await require("./identification.cjs")(page);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+}
+
+run().catch(error => { console.error(error); process.exitCode = 1; });
