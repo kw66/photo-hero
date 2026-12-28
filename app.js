@@ -1168,7 +1168,6 @@ async function bootstrapGame() {
   bootPreloadState.active = true;
   bootPreloadState.startedAt = Date.now();
   startBootTips();
-  setBootProgress("检查冒险图像...", 0, 1);
   try {
     await preloadBootResources();
   } catch (error) {
@@ -1200,12 +1199,11 @@ async function preloadBootResources() {
   bootPreloadState.expected = imageUrls.length + sfxKeys.length + criticalBgmKeys.length;
   bootPreloadState.completed = 0;
   bootPreloadState.failures = [];
-  setBootProgress("预加载冒险图像...", 0, bootPreloadState.expected || 1);
 
   const jobs = [
-    ...imageUrls.map((url) => ({ weight: 1, run: () => preloadImageAsset(url, bootImagePreloadTimeoutMs) })),
-    ...sfxKeys.map((key) => ({ weight: 1, run: () => preloadSoundEffectAsset(key, bootSfxPreloadTimeoutMs) })),
-    ...criticalBgmKeys.map((key) => ({ weight: 8, run: () => preloadBgmTrackAsset(key, bootBgmPreloadTimeoutMs) })),
+    ...imageUrls.map((url) => ({ label: "正在准备图像…", weight: 1, run: () => preloadImageAsset(url, bootImagePreloadTimeoutMs) })),
+    ...sfxKeys.map((key) => ({ label: "正在准备音效…", weight: 1, run: () => preloadSoundEffectAsset(key, bootSfxPreloadTimeoutMs) })),
+    ...criticalBgmKeys.map((key) => ({ label: "正在准备音乐…", weight: 8, run: () => preloadBgmTrackAsset(key, bootBgmPreloadTimeoutMs) })),
   ];
   // BGM 文件远大于图标/音效，按权重计进度，避免末尾几个大文件让百分比卡在 96%/98%。
   bootPreloadState.expectedWeight = jobs.reduce((sum, job) => sum + job.weight, 0);
@@ -1246,6 +1244,12 @@ function collectBootImageUrls() {
 }
 
 async function runBootPreloadJobs(jobs, concurrency = 4) {
+  // 并行下载的完成顺序不固定。显示最早尚未完成的那类资源，失败或超时也会结束该项。
+  function updateProgress() {
+    const pending = jobs.find(job => !job.done);
+    setBootProgress(pending?.label || "正在打开塔门…", bootPreloadState.completedWeight, bootPreloadState.expectedWeight);
+  }
+  updateProgress();
   let index = 0;
   const workers = Array.from({ length: Math.max(1, Math.min(concurrency, jobs.length || 1)) }, async () => {
     while (index < jobs.length) {
@@ -1258,24 +1262,16 @@ async function runBootPreloadJobs(jobs, concurrency = 4) {
       } finally {
         bootPreloadState.completed += 1;
         bootPreloadState.completedWeight += job.weight;
-        setBootProgress(getBootProgressLabel(), bootPreloadState.completedWeight, bootPreloadState.expectedWeight || 1);
+        job.done = true;
+        updateProgress();
       }
     }
   });
   await Promise.all(workers);
 }
 
-function getBootProgressLabel() {
-  const done = bootPreloadState.completed;
-  const imageDone = Math.min(done, bootPreloadState.imageKeys.length);
-  if (imageDone < bootPreloadState.imageKeys.length) return "预加载冒险图像...";
-  const sfxDone = Math.min(Math.max(done - bootPreloadState.imageKeys.length, 0), bootPreloadState.sfxKeys.length);
-  if (sfxDone < bootPreloadState.sfxKeys.length) return "预加载打击音效...";
-  return "预加载前段音乐...";
-}
-
 function startBootTips() {
-  setBootTip(0);
+  bootTipIndex = 0;
   if (bootTipTimer) window.clearInterval(bootTipTimer);
   bootTipTimer = window.setInterval(() => {
     setBootTip(bootTipIndex + 1);
@@ -1299,9 +1295,13 @@ function setBootProgress(label, done, total) {
   const bar = document.getElementById("bootProgressBar");
   const count = document.getElementById("bootProgressCount");
   const percentValue = total > 0 ? clampNumber(done / total, 0, 1) * 100 : 100;
-  const percentText = `${Math.round(percentValue)}%`;
-  if (text) text.textContent = label || "正在装填冒险资源...";
-  if (bar) bar.style.setProperty("--boot-progress", percentText);
+  const percent = done < total ? Math.min(99, Math.round(percentValue)) : 100;
+  const percentText = `${percent}%`;
+  if (text && text.textContent !== label) text.textContent = label;
+  if (bar) {
+    bar.style.setProperty("--boot-progress", percentText);
+    bar.parentElement.setAttribute("aria-valuenow", String(percent));
+  }
   if (count) count.textContent = percentText;
 }
 
@@ -1312,7 +1312,7 @@ function finishBootLoader() {
     window.clearInterval(bootTipTimer);
     bootTipTimer = null;
   }
-  setBootProgress("资源已就绪，开始冒险。", 1, 1);
+  setBootProgress("塔门已打开", 1, 1);
   document.body.classList.remove("is-booting");
   const loader = document.getElementById("bootLoader");
   if (!loader) return;

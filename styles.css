@@ -197,167 +197,124 @@ button.is-flashing {
   min-width: 86px;
 }
 
-body.is-booting {
-  overflow: hidden;
-}
+body.is-booting { overflow: hidden; }
+body.is-booting .app-shell { visibility: hidden; }
 
-body.is-booting .app-shell {
-  opacity: 0;
-  pointer-events: none;
-}
-
+/* 首屏和塔门共用同一张完整封面，封面未到时保留标题和真实加载进度。 */
 .boot-loader {
   position: fixed;
   inset: 0;
   z-index: 2000;
   display: grid;
   place-items: center;
-  padding: 24px;
-  background:
-    linear-gradient(180deg, rgb(4 5 5 / 68%), rgb(0 0 0 / 88%)),
-    var(--wall-bg);
-  transition: opacity 240ms ease, visibility 240ms ease;
-}
-
-.boot-loader[hidden] {
-  display: none !important;
-}
-
-.boot-loader.is-done {
-  opacity: 0;
-  visibility: hidden;
-}
-
-.boot-loader-panel {
-  width: min(420px, 100%);
-  padding: 18px 18px 16px;
-  border: 1px solid color-mix(in srgb, var(--panel-border) 82%, #f8f6ed 18%);
-  border-radius: 8px;
-  background:
-    linear-gradient(180deg, rgb(255 255 255 / 8%), rgb(0 0 0 / 30%)),
-    var(--floor-bg);
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 12%),
-    0 16px 42px rgb(0 0 0 / 46%);
-}
-
-.boot-loader-eyebrow,
-.boot-progress-count {
-  display: block;
-  color: var(--amber);
-  font-family: var(--font-title);
-  font-size: 0.82rem;
-  letter-spacing: 0;
-  text-shadow: var(--stone-text-shadow);
-}
-
-.boot-loader strong {
-  display: block;
-  margin-top: 4px;
-  color: var(--ink);
-  font-family: var(--font-title);
-  font-size: 1.35rem;
-  letter-spacing: 0;
-  text-shadow: var(--stone-text-shadow);
-}
-
-.boot-loader p {
-  min-height: 1.35em;
-  margin: 10px 0 10px;
-  color: var(--ink-soft);
-  font-family: var(--font-reading);
-  font-size: 0.96rem;
-}
-
-.boot-tip {
-  min-height: 58px;
-  margin: 0 0 14px;
-  padding: 10px 12px;
-  border: 1px solid rgb(255 255 255 / 10%);
-  border-radius: 7px;
-  background:
-    linear-gradient(180deg, rgb(255 255 255 / 7%), rgb(0 0 0 / 24%)),
-    rgb(10 14 13 / 72%);
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 10%),
-    0 8px 18px rgb(0 0 0 / 20%);
-  animation: bootTipCardDrift 3.4s ease-in-out infinite;
-}
-
-.boot-tip-label {
-  display: block;
-  color: color-mix(in srgb, var(--amber) 84%, #ffffff 16%);
-  font-family: var(--font-title);
-  font-size: 0.74rem;
-  line-height: 1;
-  text-shadow: var(--stone-text-shadow);
-}
-
-.boot-tip-text {
-  display: block;
-  margin-top: 6px;
-  color: var(--ink);
-  font-family: var(--font-reading);
-  font-size: 0.9rem;
-  line-height: 1.35;
-  text-wrap: balance;
-  opacity: 0;
-  transform: translateY(7px);
-}
-
-.boot-tip-text.is-visible {
-  animation: bootTipFloat 580ms cubic-bezier(0.2, 0.9, 0.25, 1) both;
-}
-
-.boot-progress {
-  height: 12px;
   overflow: hidden;
-  border: 1px solid rgb(0 0 0 / 44%);
-  border-radius: 999px;
-  background:
-    linear-gradient(180deg, rgb(0 0 0 / 36%), rgb(255 255 255 / 5%)),
-    #111513;
-  box-shadow: inset 0 1px 4px rgb(0 0 0 / 70%);
+  padding: max(14px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right))
+    max(14px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));
+  background: inherit;
+  transition: opacity 220ms ease, visibility 220ms ease;
 }
-
-.boot-progress span {
-  display: block;
-  width: var(--boot-progress, 0%);
-  height: 100%;
-  border-radius: inherit;
+.boot-loader.is-done { opacity: 0; visibility: hidden; pointer-events: none; }
+.boot-loader::before {
+  content: "";
+  position: absolute; inset: 0;
   background:
-    linear-gradient(90deg, #8fd36e, #e4a63a 58%, #f0cf70);
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 32%),
-    0 0 12px rgb(229 138 32 / 44%);
-  transition: width 180ms ease;
+    radial-gradient(ellipse 47% 37% at 77% 105%, #bc5aff8c, transparent),
+    radial-gradient(ellipse 65% 65% at 25% 98%, #3347da87, transparent);
 }
-
+.boot-sky {
+  position: absolute; width: 100%; bottom: -1px; left: 0;
+  pointer-events: none;
+}
+.boot-loader-panel {
+  position: relative;
+  width: min(100%, 728px, max(280px, calc((100dvh - 228px) * 1.59)));
+  background: linear-gradient(120deg, #1d306e, #131a4c 54%, #291960);
+  border-radius: 14px;
+  box-shadow: 0 0 0 1px #95adff, 0 5px 0 #080e36, 0 18px 48px #05083199, 0 0 66px #5747eb55;
+}
+.boot-cover {
+  position: relative;
+  display: grid; align-content: center; justify-items: center; gap: 8px;
+  aspect-ratio: 1586 / 992;
+  border-radius: 14px 14px 0 0; overflow: hidden;
+  color: #fff; font-weight: 800;
+  background: var(--star-field), radial-gradient(ellipse at 50% 100%, #563baa, #101959);
+}
+.boot-cover strong {
+  font: 900 clamp(36px, 9vw, 78px)/1.2 var(--font-title);
+  color: var(--brass); text-shadow: 0 3px #cc5217, 0 6px #0c0e39;
+}
+.boot-cover::after {
+  content: "";
+  position: absolute; inset: 0;
+  background: url("./docs/game-cover.webp") center / contain no-repeat;
+}
+.boot-info { position: relative; padding: 18px 24px 20px; }
+.boot-status { display: flex; align-items: center; gap: 10px; color: #fff3b3; }
+.boot-key { flex: none; width: 24px; height: 24px; filter: drop-shadow(0 2px #080b38); }
+.boot-status strong { font: 800 18px/1.4 var(--font-title); }
 .boot-progress-count {
-  margin-top: 8px;
-  text-align: right;
-  color: var(--ink-soft);
+  margin-left: auto; color: var(--brass); font: 900 23px/1 var(--font-number);
+  font-variant-numeric: tabular-nums; text-shadow: 0 2px #753342;
 }
-
-@keyframes bootTipFloat {
-  from {
-    opacity: 0;
-    transform: translateY(8px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
+.boot-progress {
+  height: 15px; margin: 12px 0 15px; padding: 2px;
+  background: #060c33; border-radius: 4px;
+  box-shadow: 0 0 0 1px #6174ce, 0 2px #080e34;
 }
-
-@keyframes bootTipCardDrift {
-  0%,
-  100% {
-    transform: translateY(0);
+.boot-progress span {
+  display: block; position: relative; width: var(--boot-progress, 0%); height: 100%;
+  border-radius: 2px; overflow: hidden;
+  background:
+    repeating-linear-gradient(90deg, transparent 0 17px, #c9712466 17px 19px),
+    linear-gradient(#fff7a8 0 18%,#ffdf4e 18% 54%,#ffaa24 54% 82%,#ea7520 82%);
+  transition: width 150ms ease-out;
+}
+.boot-progress span::after {
+  content: ""; position: absolute; right: 0; top: 0; bottom: 0; width: 4px;
+  background: #fff9cf; box-shadow: 0 0 9px 3px #ffef82;
+}
+.boot-tip {
+  display: flex; align-items: baseline; gap: 12px;
+  font-size: 15px; line-height: 1.55; color: var(--ink-soft);
+}
+.boot-tip-label { flex: none; color: #7deaff; font-weight: 800; }
+.boot-tip-text { display: block; text-wrap: balance; }
+.boot-tip-text.is-visible { animation: bootTipIn .25s ease-out; }
+@keyframes bootTipIn { from { opacity: 0; transform: translateY(3px); } }
+@media (max-width: 680px), (max-height: 630px) {
+  .boot-info { padding: 15px 16px; }
+  .boot-status { gap: 8px; }
+  .boot-status strong { font-size: 16px; }
+  .boot-progress-count { font-size: 20px; }
+  .boot-key { width: 20px; height: 20px; }
+  .boot-tip { font-size: 14px; gap: 9px; min-height: 3.1em; }
+  .boot-progress { height: 14px; margin-block: 10px 13px; }
+}
+@media (max-width: 540px) {
+  .boot-sky { left: auto; width: 170%; right: -14%; }
+  .boot-tip { display: block; min-height: calc(4.65em + 3px); }
+  .boot-tip-label { display: block; margin-bottom: 3px; }
+}
+@media (min-width: 500px) and (max-height: 495px) {
+  .boot-loader-panel {
+    width: min(100%, 900px, calc(100dvh * 2.3));
+    display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(216px, 1fr);
+    align-items: center;
   }
-  50% {
-    transform: translateY(-3px);
-  }
+  .boot-cover { border-radius: 14px 0 0 14px; }
+  .boot-info { padding: 12px 14px; }
+  .boot-status strong { font-size: 14px; }
+  .boot-status { gap: 6px; }
+  .boot-progress-count { font-size: 17px; }
+  .boot-tip { display: block; font-size: 13px; min-height: calc(6.2em + 3px); }
+  .boot-tip-label { display: block; }
+}
+@media (max-width: 499px) and (max-height: 365px) {
+  .boot-loader-panel { width: min(100%, calc((100dvh - 104px) * 1.59)); }
+  .boot-info { padding: 10px 14px; }
+  .boot-progress { margin-block: 8px 2px; }
+  .boot-tip { display: none; }
 }
 
 .app-shell {

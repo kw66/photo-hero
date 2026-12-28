@@ -13,12 +13,16 @@ async function run() {
     const root = path.resolve(__dirname, "..");
     const origin = "https://photo-hero.invalid";
     const ctx = await browser.newContext({ serviceWorkers: "block", viewport: {width: 1280, height: 720} });
-    await ctx.route("**/*", (route) => {
+    // 暂停一张图，在真实的加载阶段检查界面，再放行进入塔门。
+    let resume;
+    const held = new Promise(resolve => { resume = resolve; });
+    await ctx.route("**/*", async (route) => {
       const url = new URL(route.request().url());
       const file = decodeURIComponent(url.pathname.slice(1));
       if (url.origin !== origin || route.request().method() !== "GET" ||
           !/^(index\.html|styles\.css|app\.js|pixel-art\.js|battle\.js|assets\/[\w./-]+|docs\/game-cover\.webp)$/.test(file) ||
           file.includes("..")) return route.abort();
+      if (file === "assets/heroes/form-attack.png") await held;
       return route.fulfill({ path: path.join(root, file) });
     });
     const page = await ctx.newPage();
@@ -28,8 +32,38 @@ async function run() {
     const ready = () => page.waitForSelector("body:not(.is-booting)");
     const reload = async () => { await page.reload(); await ready(); };
     const read = fn => page.evaluate(fn);
-    await page.goto(origin + "/index.html");
+    await page.goto(origin + "/index.html",{waitUntil:"domcontentloaded"});
+    try {
+      await page.waitForFunction(() => bootPreloadState.completed === bootPreloadState.expected - 1);
+      assert.equal(await page.textContent("#bootProgressText"),"正在准备图像…");
+      assert.ok(await page.isVisible("#bootLoader"));
+      assert.ok(await page.isHidden(".app-shell"));
+      for (const [width,height] of [[1366,768],[390,844],[320,568],[568,320]]) {
+        await page.setViewportSize({width,height});
+        await read(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        const layout = await read(() => {
+          const cover = document.querySelector(".boot-cover");
+          const panel = document.querySelector(".boot-loader-panel");
+          const progress = document.querySelector('#bootLoader [role="progressbar"]').getAttribute("aria-valuenow");
+          const box = panel.getBoundingClientRect();
+          return [
+            getComputedStyle(cover,"::after").backgroundImage.includes("game-cover.webp"),
+            Math.abs(cover.clientWidth / cover.clientHeight - 1586 / 992) < .02,
+            box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight,
+            panel.scrollWidth <= panel.clientWidth + 1 && panel.scrollHeight <= panel.clientHeight + 1,
+            progress + "%" === document.getElementById("bootProgressCount").textContent && Number(progress) < 100,
+          ];
+        });
+        assert.deepEqual(layout,[true,true,true,true,true],width+" 加载页封面、边界或进度异常");
+      }
+    } finally {
+      resume();
+      await page.setViewportSize({width:1280,height:720});
+    }
     await ready();
+    assert.equal(await page.textContent("#bootProgressCount"),"100%");
+    assert.ok(await page.isVisible(".app-shell"));
+    console.log("ok  加载页共用原版封面，手机横竖屏、电脑进度与进入塔门");
     await page.locator(".intro-reward-card").last().click();
     await page.click("#attackBtn");
     assert.deepEqual(await read(() => [state.floor, getIntroRewardSelection().length, getFilmCount()]), [0, 3, 0]);
