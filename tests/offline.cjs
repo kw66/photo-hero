@@ -2,10 +2,14 @@
 // 只用临时浏览器。本地文件由 route 返回，禁止一切外部请求，含鉴定、统计和外链。
 const assert = require("node:assert/strict");
 const path = require("node:path");
-const { chromium } = require("playwright");
+const { chromium, webkit } = require("playwright");
+const checkEmptySlot = require("./empty-slot.cjs");
 
 async function run() {
-  const browser = await chromium.launch({
+  // 单独在 WebKit 上复测空装备格，无需让常规离线测试安装第二个浏览器。
+  const webkitSlot = process.argv.includes("--webkit-empty-slot");
+  const webkitUI = process.argv.includes("--webkit-ui");
+  const browser = webkitSlot || webkitUI ? await webkit.launch() : await chromium.launch({
     channel: process.env.BROWSER_CHANNEL || (process.platform === "win32" ? "msedge" : undefined),
     args: ["--mute-audio", "--disable-background-networking"],
   });
@@ -20,7 +24,7 @@ async function run() {
       const url = new URL(route.request().url());
       const file = decodeURIComponent(url.pathname.slice(1));
       if (url.origin !== origin || route.request().method() !== "GET" ||
-          !/^(index\.html|styles\.css|app\.js|pixel-art\.js|battle\.js|assets\/[\w./-]+|docs\/game-cover\.webp)$/.test(file) ||
+          !/^(index\.html|styles\.css|app\.js|pixel-art\.js|battle\.js|combat-review\.js|assets\/[\w./-]+|docs\/game-cover\.webp)$/.test(file) ||
           file.includes("..")) return route.abort();
       if (file === "assets/heroes/form-attack.png") await held;
       return route.fulfill({ path: path.join(root, file) });
@@ -33,6 +37,18 @@ async function run() {
     const reload = async () => { await page.reload(); await ready(); };
     const read = fn => page.evaluate(fn);
     await page.goto(origin + "/index.html",{waitUntil:"domcontentloaded"});
+    const checkPlayerActions = async () => {
+      await require("./workshop.cjs")(page);
+      await require("./battle-ui.cjs")(page);
+    };
+    if (webkitSlot || webkitUI || process.argv.includes("--ui")) {
+      resume();
+      await ready();
+      await checkEmptySlot(page);
+      if (!webkitSlot) await checkPlayerActions();
+      assert.deepEqual(errors, []);
+      return;
+    }
     try {
       await page.waitForFunction(() => bootPreloadState.completed === bootPreloadState.expected - 1);
       assert.equal(await page.textContent("#bootProgressText"),"正在准备图像…");
@@ -259,6 +275,8 @@ async function run() {
     await require("./appraisal.cjs")(page);
     await require("./identification.cjs")(page);
     await require("./pending-battle.cjs")(page);
+    await checkEmptySlot(page);
+    await checkPlayerActions();
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

@@ -134,6 +134,11 @@ module.exports = async function checkIdentification(page) {
         appraisalOrigin:apiOrigin(config.baseUrl),photoKey:"img:a",sourcePhotoKey:"img:a"};
       const next = {...old,id:"new",photoKey:"img:b",sourcePhotoKey:"img:b"};
       state.inventory = [old];
+      function checkWithConsent(item, config) {
+        const pending = findDuplicateIdentifiedItem(item, config);
+        document.querySelector("#matchDialog[open] .confirm")?.click();
+        return pending;
+      }
       for (const [label,changes,send,same] of [
         ["原图", {photoKey:"img:a"},false,true],
         ["描述完全相同",{},true,false],
@@ -145,20 +150,20 @@ module.exports = async function checkIdentification(page) {
       ]) {
         const before = calls.length;
         reply = {sameObject:same,confidence:.92};
-        const match = await findDuplicateIdentifiedItem({...next,...changes},config);
+        const match = await checkWithConsent({...next,...changes},config);
         check(Boolean(match)===same && calls.length-before===Number(send)
           && (!send || calls.at(-1).join()==="high,high"),"查重 "+label);
       }
       for (const bad of ["timeout",'{"sameObject":true,"confidence":0.96', {sameObject:true,confidence:.64},
         {sameObject:true,confidence:true}, {sameObject:"false",confidence:1}, {sameObject:true,confidence:2}]) {
         reply = bad;
-        check(!await findDuplicateIdentifiedItem(next,config),"双图失败或不确定不拦截 "+JSON.stringify(bad));
+        check(!await checkWithConsent(next,config),"双图失败或不确定不拦截 "+JSON.stringify(bad));
       }
       const marked = {...old,id:"marked",photoKey:"img:mark",identityDescription:old.identityDescription+"、蓝鲸图案"};
       state.inventory = [old,marked];
       reply = {sameObject:true,confidence:.95};
       const before = calls.length;
-      const match = await findDuplicateIdentifiedItem({...next,identityDescription:marked.identityDescription},config);
+      const match = await checkWithConsent({...next,identityDescription:marked.identityDescription},config);
       check(match?.id==="marked" && calls.length===before+1,"只复核最相似的一件");
       check(!findCurrentPhotoDuplicate("img:a","",null,"drawing"),"实拍和画作的同图检查应分开");
     } finally {

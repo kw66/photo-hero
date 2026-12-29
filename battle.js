@@ -5,6 +5,15 @@ function createBattleEngine(state, effects = {}) {
   // 先记录出手，再列出这次出手引起的击杀和回复。
   let actionLine = 0;
 
+  // 仅实战和打开的详细预估记录回合边界。每行依次保存明细截止位置、生命、盾、
+  // 累计击杀回血、累计击败数。连击的多条文字仍属于同一次行动，0 表示先攻。
+  function recordTurn() {
+    const battle = state.currentBattle;
+    if (!battle?.turns || !battle.details) return;
+    battle.turns.push([battle.details.length, state.player.hp, state.player.shield,
+      state.battleSpecial.formHeal || 0, battle.defeatedIds.length]);
+  }
+
   function prepareBattle() {
     state.battleClock = null;
     state.battleSpecial = createDefaultBattleSpecial();
@@ -13,11 +22,14 @@ function createBattleEngine(state, effects = {}) {
     applyBattleStartEnemyAuras(enemies);
     lockBattleStartDefenseBreak(enemies);
     state.player.shield = getBattleStats().shield;
+    // 以开战实际补满的护盾为战报起点，不能沿用上一战的余盾。
+    state.currentBattle.startShield = state.player.shield;
     state.player.shieldMonsterId = state.encounterId;
     actionLine = 0;
     applyBattleStartHeroEffects(enemies);
     actionLine = state.currentBattle.details?.length || 0;
     applyPreBattleFormEffects();
+    recordTurn();
     state.battleClock = makeBattleClock(getBattleStats(), getActiveBattleEnemies());
   }
 
@@ -49,12 +61,11 @@ function createBattleEngine(state, effects = {}) {
       }
       enemyClock.time += getActionInterval(getEffectiveEnemySpeed(enemy, getActiveBattleEnemies()));
     }
+    recordTurn();
     clock.round += 1;
-    const battle = state.currentBattle;
-    if (!battle.preview && battle.details?.length > 90) battle.details = battle.details.slice(-90);
     if (state.player.hp <= 0) return "defeat";
     if (!getActiveBattleEnemies().length) return "victory";
-    return clock.round > battle.roundLimit ? "timeout" : "";
+    return clock.round > state.currentBattle.roundLimit ? "timeout" : "";
   }
 
   function lockBattleStartDefenseBreak(enemies = getActiveBattleEnemies(), battleSpecial = state.battleSpecial) {
@@ -543,7 +554,7 @@ function createBattleEngine(state, effects = {}) {
         totalRegen > 0 && `回复 +${totalRegen}`,
       ].filter(Boolean);
       if (values.length === 2) values.push(attackActionCount ? "无伤" : "召唤");
-      effects.impact(values.join("　"));
+      effects.impact(values.join("　"), { id: enemy.id, name: enemy.name, round, changes: values.slice(2) });
     }
     addActionLine(`第${round}回合${enemy.name}进攻，${parts.join("，")}。`);
   }

@@ -33,6 +33,45 @@ module.exports = async function checkInstantBattle(page) {
   await page.click("#finishBattleBtn");
   assert.deepEqual((await result()).slice(0,4), [2,59,3.1,1]);
 
+  // 一回合可能有多条记录。用二连击打满守门层，逐行核对中途续战和战后存档。
+  const { expected, partial } = await read(() => {
+    resetGame();
+    const hooks = window.__photoHeroTestHooks;
+    hooks.setFloor(10);
+    hooks.addSpecialItem("doubleStrikeSpeedDown");
+    state.player.baseAtk = 0;
+    state.player.baseDef = 1000;
+    const enemies = getAliveCombatEnemies();
+    const expected = forecastBattle(enemies.map(e => e.id), { details: true }).summary.details;
+    beginBattle(enemies);
+    for (let i = 0; i < 117; i++) resolveBattleAction();
+    saveGame();
+    return { expected, partial: state.currentBattle.details };
+  });
+  assert.ok(expected.length > 200);
+  assert.match(partial[0], /^第1回合/);
+  assert.deepEqual(partial, expected.slice(0, partial.length));
+  await page.reload();
+  await page.waitForSelector("body:not(.is-booting)");
+  assert.deepEqual(await read(() => state.currentBattle.details), partial);
+  await page.click("#finishBattleBtn");
+  const lastReport = () => read(() => state.battleReports.find(r => r.type === "battle").details);
+  const completed = await lastReport();
+  assert.deepEqual(completed.slice(0, -1), expected);
+  assert.match(completed.at(-1), /^第200回合.*撑过强敌/);
+  await page.reload();
+  await page.waitForSelector("body:not(.is-booting)");
+  assert.deepEqual(await lastReport(), completed);
+  await read(() => {
+    beginBattle([getAliveCombatEnemies()[0]]);
+    saveGame();
+  });
+  await page.reload();
+  await page.waitForSelector("body:not(.is-booting)");
+  assert.equal(await read(() => retreatCurrentBattle()), true);
+  assert.deepEqual(await lastReport(), completed);
+  console.log("ok  200 回合连击战报、中途续战、战后读档与下一战撤退");
+
   // 在完全相同的回合中途分叉，对比实际战报、升级、掉落和后续楼层。
   const pairs = await read(() => {
     const run = (tag, instant) => {

@@ -337,18 +337,30 @@ module.exports = async function checkAppraisal(page) {
       const next = {...base,id:"new",photoKey:"img:identical",identityDescription:"蓝色伞面、弯曲手柄、黑色伞骨、云朵图案"};
       state.inventory = [old,{...next,id:"other"}];
       let n = count;
-      check((await findDuplicateIdentifiedItem(next,config))?.id === "other" && count === n,"疑似重复不应盖过精确命中");
+      function checkWithConsent(item, config) {
+        const pending = findDuplicateIdentifiedItem(item, config);
+        document.querySelector("#matchDialog[open] .confirm")?.click();
+        return pending;
+      }
+      check((await checkWithConsent(next,config))?.id === "other" && count === n,"疑似重复不应盖过精确命中");
       state.inventory = [old];
       payload = {choices:[{message:{content:'{"sameObject":true,"confidence":0.9}'}}]};
-      check((await findDuplicateIdentifiedItem(next,config))?.id === "old" && count === n+1,"同服务疑似物品复核");
+      const ask = byId("matchDialog");
+      const no = findDuplicateIdentifiedItem(next,config);
+      check(ask.open && count === n && document.activeElement.classList.contains("stay"),"发送旧图前要明确询问，默认取消");
+      check(ask.querySelector("img").src === old.image && !ask.textContent.includes(config.apiKey),"确认窗口仅展示实际比对图片");
+      ask.querySelector(".stay").click();
+      const stopped = await no.then(() => false, error => error.name === "AbortError");
+      check(stopped && count === n && getFilmCount() === normalizeFilmAmount(2-cost),"取消既不能发送，也不能绕过查重");
+      check((await checkWithConsent(next,config))?.id === "old" && count === n+1,"同服务疑似物品复核");
       const compared = sent.messages.at(-1).content.filter(c => c.type === "image_url").map(c => c.image_url.url);
       check(compared.length === 2 && compared[0] === old.image && compared[0] !== old.fullImage, "查重应只发上一次的选区缩图");
       n = count;
-      check((await findDuplicateIdentifiedItem(next,{...config,compareImages:false}))?.id === "old" && count === n+1, "旧开关不再禁用同源查重");
+      check((await checkWithConsent(next,{...config,compareImages:false}))?.id === "old" && count === n+1, "旧开关不再禁用同源查重");
       n = count;
-      check(!await findDuplicateIdentifiedItem(next,{...config,baseUrl:"https://other.invalid"}),"跨服务商");
+      check(!await checkWithConsent(next,{...config,baseUrl:"https://other.invalid"}),"跨服务商");
       delete old.appraisalOrigin;
-      check(!await findDuplicateIdentifiedItem(next,config) && count === n,"旧档图片跨来源外发");
+      check(!await checkWithConsent(next,config) && count === n,"旧档图片跨来源外发");
 
       resetGame();
       enterTowerFromIntro();

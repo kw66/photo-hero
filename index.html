@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#0c1033">
     <title>图片勇者</title>
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='88'>📷</text></svg>">
-    <link rel="stylesheet" href="./styles.css?v=20261229e">
+    <link rel="stylesheet" href="./styles.css?v=20261230a">
   </head>
   <body class="is-booting">
     <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
@@ -63,7 +63,7 @@
                 <button class="tool-button mode-title-button" id="gameModeBtn" type="button" aria-label="切换勇者模式">照片勇者</button>
                 <button class="tool-button info-button" id="infoToggleBtn" aria-haspopup="dialog" aria-controls="secondaryArea" type="button" data-panel-target="info" aria-pressed="false"><svg class="tool-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 5C8 3 5 3 2 3v12c3 0 6 0 8 2 2-2 5-2 8-2V3c-3 0-6 0-8 2v12"/></svg>冒险手册</button>
                 <button class="tool-button music-button" id="musicToggleBtn" aria-haspopup="dialog" aria-controls="secondaryArea" type="button" data-panel-target="music" aria-pressed="false" aria-label="音效设置" title="音效设置"><svg class="tool-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M7 14V4l10-2v10M7 8l10-2M7 14c0 3-5 5-5 2s5-4 5-2M17 12c0 3-5 5-5 2s5-4 5-2"/></svg>音效</button>
-                <button class="tool-button api-config-button" id="configToggleBtn" aria-haspopup="dialog" aria-controls="secondaryArea" type="button" data-panel-target="config" data-state="missing" aria-pressed="false">鉴定<span class="api-state-icon" aria-hidden="true"><svg viewBox="0 0 20 20"><path d="M11 12a5 5 0 1 0-3-3l-6 6v3h3v-2h3v-2h1Z"/><circle cx="14" cy="6" r="1"/></svg></span></button>
+                <button class="tool-button api-config-button" id="configToggleBtn" aria-haspopup="dialog" aria-controls="secondaryArea" type="button" data-panel-target="config" data-state="missing" aria-pressed="false">鉴定台<span class="api-state-icon" aria-hidden="true"><svg viewBox="0 0 20 20"><path d="M11 12a5 5 0 1 0-3-3l-6 6v3h3v-2h3v-2h1Z"/><circle cx="14" cy="6" r="1"/></svg></span></button>
                 <button class="ghost-button" id="resetGameBtn" aria-haspopup="dialog" aria-controls="resetDialog" type="button"><svg class="tool-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 4v5h5M3 9a7 7 0 1 1 2 6"/></svg>重开</button>
               </div>
             </div>
@@ -118,6 +118,7 @@
                     <div class="detail-actions" id="equipmentActions" hidden>
                       <button class="secondary-button detail-action" id="setupModelBtn" type="button" aria-haspopup="dialog" aria-controls="secondaryArea" hidden>设置鉴定台</button>
                       <button class="ghost-button detail-action" id="photoActionBtn" type="button">拍照</button>
+                      <button class="detail-action danger-button" id="confirmDismantleBtn" type="button" hidden>仍要分解</button>
                       <button class="primary-button detail-action" id="analyzePhotoBtn" type="button">鉴定</button>
                       <button class="ghost-button detail-action" id="savePhotoBtn" type="button">保存</button>
                       <button class="ghost-button detail-action danger-button" id="discardItemBtn" type="button" aria-label="分解装备">分解</button>
@@ -196,7 +197,7 @@
                 <span class="guide-icon" data-guide-icon="photo" aria-hidden="true"></span><div><h3>拍照</h3><p>试试拍桌上的杯子。镜头里还有别的东西，就点「圈定主体」把杯子框起来，再点「鉴定」。电脑上也能拖图或粘贴。</p></div>
               </article>
               <article class="guide-row">
-                <span class="guide-icon" data-guide-icon="drawing" aria-hidden="true"></span><div><h3>画图</h3><p>画把伞，记得画上弯柄。画好后点「放入装备格」，再点「鉴定」。写在旁边的字不算。</p></div>
+                <span class="guide-icon" data-guide-icon="drawing" aria-hidden="true"></span><div><h3>画图</h3><p>画把伞，记得画上弯柄。画错可以撤销，放入装备格后还能继续画。写在旁边的字不算。</p></div>
               </article>
               <article class="guide-row">
                 <span class="guide-icon" data-guide-icon="random" aria-hidden="true"></span><div><h3>祈愿</h3><p>不用设置鉴定台。点「祈愿」，花一颗星就能抽到一件装备，直接穿上。</p></div>
@@ -219,14 +220,14 @@
             </section>
             <section class="guide-body" tabindex="0" id="photo-2" aria-label="分解与重鉴" hidden>
               <article class="guide-row">
-                <span class="guide-icon" data-guide-icon="hammer" aria-hidden="true"></span><div><h3>分解装备</h3><p>点「分解」会移除这件装备，返还一部分补给。品质越高，拿回的越多。</p></div>
+                <span class="guide-icon" data-guide-icon="hammer" aria-hidden="true"></span><div><h3>分解装备</h3><p>先选怪，就能对照保留和分解的结果。分解退回部分补给，若会从打赢变成倒下，会再问一次。</p></div>
               </article>
               <table class="guide-table" aria-label="每件装备的补给变化">
                 <thead><tr><th>品质</th><th>分解返还</th><th>重鉴定消耗</th></tr></thead>
                 <tbody id="guideCosts"></tbody>
               </table>
               <article class="guide-row">
-                <span class="guide-icon" data-guide-icon="compass" aria-hidden="true"></span><div><h3>重鉴定</h3><p>直接点「重鉴定」，只扣表里的差价。照片和画作会用原图或上次的选区，祈愿装备会重抽。失败时保留旧装备。</p></div>
+                <span class="guide-icon" data-guide-icon="compass" aria-hidden="true"></span><div><h3>重鉴定</h3><p>照片和画作点「重鉴定」，用原图或上次的选区。祈愿装备点「重抽」换一件。都只补差价，失败保留旧装备。</p></div>
               </article>
             </section>
           </div>
@@ -250,7 +251,7 @@
                 <span class="guide-icon" data-guide-icon="sword" aria-hidden="true"></span><div><h3>谁先出手？</h3><p>速度越快，出手越多。同时轮到双方时，你先打。你打一下，怪物还一下，算两回合。</p></div>
               </article>
               <article class="guide-row">
-                <span class="guide-icon" data-guide-icon="compass" aria-hidden="true"></span><div><h3>战前预估</h3><p>没选怪时，牌上显示单挑结果。选好后，看牌下方的生命变化。点「详情」能看到每回合的伤害和回血。</p></div>
+                <span class="guide-icon" data-guide-icon="compass" aria-hidden="true"></span><div><h3>战前预估</h3><p>选多只时，看牌上的累计得失，没选的仍显示单挑。点「详情」看关键回合，也能试换迎战顺序。</p></div>
               </article>
               <article class="guide-row">
                 <span class="guide-icon" data-guide-icon="boot" aria-hidden="true"></span><div><h3>绕过和逃跑</h3><p>开战前点「绕过」直接上楼。开战后点「逃跑」回到战前，掉的血会补回来，这场的击杀和补给也会撤销。</p></div>
@@ -269,7 +270,7 @@
                 <img class="guide-icon" src="./assets/heroes/form-greedy.png" alt=""><div><h3>打怪能拿多少补给？</h3><p>普通怪掉 0.1，首领掉 0.3。财迷形态每只多拿 0.1，生气形态没有掉落。召唤物只算额外加成。</p></div>
               </article>
               <article class="guide-row">
-                <img class="guide-icon" src="./assets/heroes/form-hp.png" alt=""><div><h3>形态进化</h3><p>点头像换形态。每打倒一只怪，当前形态得 1 点经验。攒满 10 点，打完这场就会进化。</p></div>
+                <img class="guide-icon" src="./assets/heroes/form-hp.png" alt=""><div><h3>形态进化</h3><p>点头像换形态，触屏上先预览再确认。每击败一只怪得 1 点经验，满 10 点在战后进化。</p></div>
               </article>
             </section>
             <section class="guide-body" tabindex="0" id="battle-2" aria-label="首领与暗门" hidden>
@@ -441,7 +442,7 @@
               </div>
             </div>
             <p id="presetNote"></p>
-            <p>测试用游戏自带图片。鉴定发压缩图，圈定后只发选区。疑似重复时，加发同一服务鉴定过的旧图。</p>
+            <p>测试用游戏自带图片。鉴定发压缩图，圈定后只发选区。远程查重会先询问，再将本次图片和一张同一服务鉴定过的旧图一起发送。</p>
             <p>通关后发装备名、属性和战绩写塔史，不发图片。失败时用本地结局。</p>
             <p id="keyPrivacy">未勾选「记住 Key」时，刷新即清除。</p>
             <div class="provider-links" id="providerLinks" aria-label="官方链接"></div>
@@ -469,9 +470,49 @@
       </form>
     </dialog>
 
+    <dialog class="game-dialog" id="shareDialog" aria-labelledby="shareTitle" aria-describedby="shareStatus">
+      <form method="dialog">
+        <h2 id="shareTitle">塔史分享图</h2>
+        <button type="submit" class="dialog-close" aria-label="返回塔史" autofocus><svg class="panel-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </form>
+      <div class="share-paper"><img id="sharePreview" alt="本次将保存的塔史分享图"></div>
+      <p id="shareStatus" role="status"></p>
+      <div class="share-actions">
+        <label><input type="checkbox" id="shareHidePictures">隐藏照片和画作</label>
+        <button class="primary-button" type="button" id="shareSave" disabled>保存图片</button>
+      </div>
+    </dialog>
+
+    <dialog class="game-dialog reset-dialog" id="rescueLeave" aria-labelledby="leaveTitle" aria-describedby="leaveCopy">
+      <div class="reset-intro">
+        <img id="leaveNpc" alt="" width="58" height="58">
+        <div>
+          <h2 id="leaveTitle"></h2>
+          <p id="leaveCopy">现在离开，暗门就会合上。<br>本局将<strong id="leaveWarning"></strong>。</p>
+        </div>
+      </div>
+      <form method="dialog" class="reset-actions">
+        <button class="rescue-stay" type="submit" autofocus>留在这里</button>
+        <button class="rescue-exit" id="leaveConfirm" type="button">确认离开</button>
+      </form>
+    </dialog>
+
+    <dialog class="game-dialog" id="matchDialog" aria-labelledby="matchTitle" aria-describedby="matchInfo matchNotice">
+      <p class="match-dest"><em>双图查重</em><span id="matchHost"></span></p>
+      <h2 id="matchTitle">要发送这张旧图吗？</h2>
+      <p class="match-info" id="matchInfo"></p>
+      <div class="match-images" id="matchImages"></div>
+      <p class="match-notice" id="matchNotice"></p>
+      <form method="dialog" class="match-options">
+        <button type="submit" class="stay" value="cancel" autofocus>取消鉴定</button>
+        <button type="submit" class="confirm" value="send">发送两图查重</button>
+      </form>
+    </dialog>
+
     <dialog class="game-dialog forecast-dialog" id="forecastDialog" aria-labelledby="forecastTitle">
       <form method="dialog">
         <h2 id="forecastTitle">战前预估</h2>
+        <div id="reviewTabs" class="round-tabs" role="group" aria-label="预估记录显示方式"></div>
         <button class="dialog-close" value="close" aria-label="关闭战前预估" autofocus><svg class="panel-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
       </form>
       <p id="forecastOverview"></p>
@@ -481,10 +522,10 @@
     <div class="image-viewer" id="imageViewer" hidden aria-label="关闭装备大图">
       <img id="imageViewerImage" alt="装备大图">
       <span class="viewer-crop-overlay" id="viewerCropOverlay" aria-hidden="true">
-        <span class="viewer-crop-box" id="viewerCropBox"></span>
+        <span class="viewer-crop-box" id="viewerCropBox"><i></i><i></i><i></i><i></i></span>
       </span>
       <span class="viewer-crop-actions" id="viewerCropActions" hidden>
-        <span>拖动圈定主体</span>
+        <span>拖动选区，拉角缩放</span>
         <span class="viewer-crop-buttons">
           <span class="viewer-action-button" id="viewerCropCancel" role="button" tabindex="0">取消</span>
           <span class="viewer-action-button is-primary" id="viewerCropConfirm" role="button" tabindex="0">确认</span>
@@ -499,6 +540,14 @@
           <div>
             <h2 id="drawingTitle">画图勇者画布</h2>
             <p>画一个能被鉴定成装备的简笔画，主体清楚比细节复杂更重要。</p>
+          </div>
+          <div class="sketch-history">
+            <button type="button" id="drawingUndoBtn" disabled aria-label="撤销" title="撤销 (Ctrl / ⌘ Z)">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6v6h6M4 12c3-6 11-7 15-2 2 3 1 7-1 9"/></svg><span>撤销</span>
+            </button>
+            <button type="button" id="drawingRedoBtn" disabled aria-label="重做" title="重做 (Ctrl / ⌘ Shift Z)">
+              <svg class="redo" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6v6h6M4 12c3-6 11-7 15-2 2 3 1 7-1 9"/></svg><span>重做</span>
+            </button>
           </div>
           <button class="ghost-button" id="drawingCancelBtn" type="button">取消</button>
         </div>
@@ -530,7 +579,8 @@
     </div>
 
     <script defer src="./pixel-art.js?v=20261229a"></script>
-    <script defer src="./battle.js?v=20261228b"></script>
-    <script defer src="./app.js?v=20261229f"></script>
+    <script defer src="./battle.js?v=20261230a"></script>
+    <script defer src="./combat-review.js?v=20261230a"></script>
+    <script defer src="./app.js?v=20261230a"></script>
   </body>
 </html>

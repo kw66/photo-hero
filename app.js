@@ -735,6 +735,7 @@ const bootPreloadState = {
 };
 
 const defaultTutorialState = {
+  sharedSupplySeen: false,
   photoStarted: false,
   battleHintSeen: false,
   postKillHintShown: false,
@@ -1006,6 +1007,7 @@ const els = {
   pendingCropOverlay: byId("pendingCropOverlay"),
   pendingCropBox: byId("pendingCropBox"),
   discardItemBtn: byId("discardItemBtn"),
+  confirmDismantleBtn: byId("confirmDismantleBtn"),
   loadingState: byId("loadingState"),
   desktopInputHint: byId("desktopInputHint"),
   modeArt: byId("modeArt"),
@@ -1028,8 +1030,11 @@ const els = {
   drawingCancelBtn: byId("drawingCancelBtn"),
   drawingUseBtn: byId("drawingUseBtn"),
   drawingClearBtn: byId("drawingClearBtn"),
+  drawingUndoBtn: byId("drawingUndoBtn"),
+  drawingRedoBtn: byId("drawingRedoBtn"),
 };
 
+const sketch = { pending: null, strokes: [], cursor: 0, pointer: null, editing: false };
 const state = {
   playMode: defaultHeroMode,
   player: createDefaultPlayer(),
@@ -1113,7 +1118,7 @@ const state = {
 
 let settlingBattle = false;
 const liveBattle = createBattleEngine(state, {
-  impact: (text) => { lastImpact = text; },
+  impact: (text, actor) => { lastImpact = text; lastAttacker = actor || null; },
   enemyHit(id) { if (!settlingBattle) markEnemyHit(id); },
   heroHit() { if (!settlingBattle) markHeroHit(); },
   hiddenTrigger(enemy) {
@@ -1563,9 +1568,28 @@ function renderGameMode() {
   }
 }
 
+let modeNotice = "";
+let modeNoticeTimer = 0;
+
 function toggleHeroMode() {
   const currentIndex = heroModeOrder.indexOf(normalizeHeroMode(state.playMode));
-  state.playMode = heroModeOrder[(currentIndex + 1) % heroModeOrder.length];
+  switchHeroMode(heroModeOrder[(currentIndex + 1) % heroModeOrder.length]);
+}
+
+function switchHeroMode(next) {
+  const previous = state.playMode;
+  state.playMode = next;
+  clearTimeout(modeNoticeTimer);
+  modeNotice = "";
+  if (previous !== next && !state.tutorial.sharedSupplySeen && !hasPendingPhoto() && !isEquipmentLocked()
+      && !getSelectedInventoryItem()) {
+    state.tutorial.sharedSupplySeen = true;
+    modeNotice = `${getResourceName(previous)} ${formatFilmCount()} → ${getResourceName()} ${formatFilmCount()}`;
+    modeNoticeTimer = setTimeout(() => {
+      modeNotice = "";
+      if (els.equipmentDetail.dataset.view === "empty") renderEquipmentDetail();
+    }, 3500);
+  }
   if (!hasPendingPhoto()) {
     state.pendingSourceMode = state.playMode;
     if (state.infoMode === "log" && !isEquipmentLocked() && !state.gameClear) {
@@ -2525,6 +2549,7 @@ function bindEvents() {
       }
 
       updateReasoningEffortVisibility();
+      if (needsAppraisalSettings(state.lootError)) state.lootError = "";
       renderApiStatus();
       renderEquipmentDetail();
 
@@ -2548,7 +2573,7 @@ function bindEvents() {
 
   els.battleReadout.addEventListener("click", showBattleForecast);
   // 点遮罩和按 Esc 只收起当前窗口。重开必须明确点击「确认重开」。
-  for (const dialog of [els.forecastDialog, els.resetDialog, els.secondaryArea]) {
+  for (const dialog of [els.forecastDialog, els.resetDialog, els.secondaryArea, byId("matchDialog"), byId("rescueLeave"), byId("shareDialog")]) {
     dialog.addEventListener("click", (event) => {
       if (event.target !== dialog) return;
       const rect = dialog.getBoundingClientRect();
@@ -2586,7 +2611,7 @@ function bindEvents() {
   els.toggleKeyBtn.addEventListener("click", toggleApiKeyVisibility);
   els.attackBtn.addEventListener("click", handlePrimaryAction);
   els.finishBattleBtn.addEventListener("click", finishBattleNow);
-  els.fleeBtn.addEventListener("click", fleeCurrentFloor);
+  bindRetreatControl();
   els.battleSpeedBtn.addEventListener("click", cycleBattleSpeed);
   bindFormPicker();
   els.resetGameBtn.addEventListener("click", requestResetGame);
@@ -2602,6 +2627,12 @@ function bindEvents() {
       cancelAnalyzePhoto();
       return;
     }
+    if (els.analyzePhotoBtn.dataset.action === "settings") {
+      state.lootError = "";
+      renderEquipmentDetail();
+      setSecondaryPanel("config");
+      return;
+    }
     if (canReappraiseSelectedItem()) {
       reappraiseSelectedItem();
       return;
@@ -2613,8 +2644,9 @@ function bindEvents() {
   new ResizeObserver(renderPendingCropOverlay).observe(els.pendingPhotoPreview);
   els.equipmentDetailImageBtn.addEventListener("click", handleEquipmentDetailImageClick);
   els.discardItemBtn.addEventListener("click", handleDiscardAction);
+  els.confirmDismantleBtn.addEventListener("click", confirmDismantle);
   els.imageViewer.addEventListener("click", (event) => {
-    if (event.target.closest(".viewer-crop-actions")) return;
+    if (event.target.closest(".viewer-crop-actions, .sketch-save")) return;
     if (state.viewerCropActive) return;
     if (event.target === els.imageViewerImage) return;
     closeImageViewer();
@@ -2624,6 +2656,8 @@ function bindEvents() {
   els.imageViewerImage.addEventListener("pointerup", handleViewerCropPointerUp);
   els.imageViewerImage.addEventListener("pointercancel", handleViewerCropPointerUp);
   els.imageViewerImage.addEventListener("load", renderViewerCropOverlay);
+  new ResizeObserver(renderViewerCropOverlay).observe(els.imageViewerImage);
+  window.addEventListener("resize", renderViewerCropOverlay);
   els.viewerCropConfirm.addEventListener("click", confirmPendingCrop);
   els.viewerCropCancel.addEventListener("click", cancelViewerCropMode);
   [els.viewerCropConfirm, els.viewerCropCancel].forEach((button) => {
@@ -2636,6 +2670,56 @@ function bindEvents() {
   bindDrawingCanvasEvents();
 }
 
+// 只缓存一份无损原画，撤销按笔迹回放，避免每一笔都占用整张画布的内存。
+function updateDrawingHistoryButtons() {
+  els.drawingUndoBtn.disabled = state.drawing.drawing || sketch.cursor === 0;
+  els.drawingRedoBtn.disabled = state.drawing.drawing || sketch.cursor >= sketch.strokes.length;
+}
+
+function addDrawingStep(stroke) {
+  sketch.strokes.length = sketch.cursor;
+  sketch.strokes.push(stroke);
+  sketch.cursor++;
+  updateDrawingHistoryButtons();
+}
+
+function restoreDrawingBase() {
+  prepareDrawingCanvas();
+  if (sketch.editing && sketch.pending) {
+    getDrawingContext().putImageData(sketch.pending.pixels, 0, 0);
+    state.drawing.hasMarks = true;
+    els.drawingUseBtn.disabled = false;
+  }
+}
+
+function stepDrawingHistory(delta) {
+  if (!state.drawing.open || state.drawing.drawing) return;
+  const cursor = sketch.cursor + delta;
+  if (cursor < 0 || cursor > sketch.strokes.length) return;
+  sketch.cursor = cursor;
+  restoreDrawingBase();
+  for (let i = 0; i < cursor; i++) {
+    const stroke = sketch.strokes[i];
+    if (stroke.clear) {
+      prepareDrawingCanvas();
+      continue;
+    }
+    const points = stroke.points;
+    for (let j = 0; j < points.length; j++) {
+      drawOnCanvas(points[j - 1] || points[j], points[j], stroke);
+    }
+  }
+  updateDrawingHistoryButtons();
+}
+
+function handleSketchShortcut(event) {
+  if (!state.drawing.open || event.altKey || !(event.ctrlKey || event.metaKey)) return;
+  const key = event.key.toLowerCase();
+  if (key !== "z" && key !== "y") return;
+  event.preventDefault();
+  stepDrawingHistory(key === "y" || event.shiftKey ? 1 : -1);
+}
+
 function bindDrawingCanvasEvents() {
   const canvas = els.drawingCanvas;
   if (!canvas) return;
@@ -2643,6 +2727,10 @@ function bindDrawingCanvasEvents() {
   canvas.addEventListener("pointermove", handleDrawingPointerMove);
   canvas.addEventListener("pointerup", handleDrawingPointerUp);
   canvas.addEventListener("pointercancel", handleDrawingPointerUp);
+  canvas.addEventListener("lostpointercapture", handleDrawingPointerUp);
+  els.drawingUndoBtn.addEventListener("click", () => stepDrawingHistory(-1));
+  els.drawingRedoBtn.addEventListener("click", () => stepDrawingHistory(1));
+  document.addEventListener("keydown", handleSketchShortcut);
   els.drawingCancelBtn?.addEventListener("click", closeDrawingModal);
   els.drawingUseBtn?.addEventListener("click", useDrawingAsPendingPhoto);
   els.drawingClearBtn?.addEventListener("click", clearDrawingCanvas);
@@ -2675,7 +2763,7 @@ function prepareDrawingCanvas() {
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.restore();
   state.drawing.hasMarks = false;
-  els.drawingUseBtn.textContent = "放入装备格";
+  els.drawingUseBtn.textContent = sketch.editing ? "更新画作" : "放入装备格";
   els.drawingUseBtn.disabled = true;
   state.drawing.lastPoint = null;
 }
@@ -2709,7 +2797,29 @@ function openDrawingCanvasForSelectedSlot() {
   state.drawing.drawing = false;
   state.drawing.lastPoint = null;
   els.photoActionBtn.classList.remove("is-photo-callout");
-  prepareDrawingCanvas();
+  sketch.strokes = [];
+  sketch.cursor = 0;
+  sketch.pointer = null;
+  sketch.editing = redrawPending;
+  byId("drawingTitle").textContent = redrawPending ? `继续画 · ${String(index + 1).padStart(2, "0")} 格` : "画图勇者画布";
+  if (redrawPending && sketch.pending?.image !== state.lastPhoto) {
+    const image = state.lastPhoto;
+    const session = sketch.strokes;
+    sketch.pending = null;
+    loadImage(image).then(source => {
+      if (!state.drawing.open || sketch.strokes !== session || image !== state.lastPhoto) return;
+      const ctx = getDrawingContext();
+      ctx.drawImage(source, 0, 0, drawingCanvasSize, drawingCanvasSize);
+      sketch.pending = { image, pixels: ctx.getImageData(0, 0, drawingCanvasSize, drawingCanvasSize) };
+      restoreDrawingBase();
+    }).catch(() => {
+      if (sketch.strokes !== session) return;
+      closeDrawingModal();
+      showInputNotice("原画读取失败，已保留待鉴定画作。");
+    });
+  }
+  restoreDrawingBase();
+  updateDrawingHistoryButtons();
   renderDrawingToolbar();
   els.drawingModal.hidden = false;
   renderFloorActions();
@@ -2722,6 +2832,9 @@ function closeDrawingModal() {
   state.drawing.open = false;
   state.drawing.drawing = false;
   state.drawing.lastPoint = null;
+  sketch.strokes = [];
+  sketch.pointer = null;
+  sketch.editing = false;
   if (els.drawingModal) els.drawingModal.hidden = true;
   if (wasOpen) renderFloorActions();
 }
@@ -2769,53 +2882,61 @@ function getDrawingPoint(event) {
 }
 
 function handleDrawingPointerDown(event) {
-  if (els.drawingModal.hidden) return;
+  if (els.drawingModal.hidden || state.drawing.drawing || event.button !== 0 || (sketch.editing && !sketch.pending)) return;
   event.preventDefault();
   els.drawingCanvas.setPointerCapture?.(event.pointerId);
-  state.drawing.drawing = true;
   const point = getDrawingPoint(event);
+  const { color, size, tool } = state.drawing;
+  sketch.pointer = event.pointerId;
+  state.drawing.drawing = true;
   state.drawing.lastPoint = point;
+  addDrawingStep({ color, size, tool, points: [point] });
   drawOnCanvas(point, point);
 }
 
 function handleDrawingPointerMove(event) {
-  if (!state.drawing.drawing || els.drawingModal.hidden) return;
+  if (event.pointerId !== sketch.pointer || !state.drawing.drawing || els.drawingModal.hidden) return;
   event.preventDefault();
   const point = getDrawingPoint(event);
-  drawOnCanvas(state.drawing.lastPoint || point, point);
+  const stroke = sketch.strokes[sketch.cursor - 1];
+  stroke.points.push(point);
+  drawOnCanvas(state.drawing.lastPoint, point, stroke);
   state.drawing.lastPoint = point;
 }
 
 function handleDrawingPointerUp(event) {
-  if (!state.drawing.drawing) return;
-  event.preventDefault();
+  if (!state.drawing.drawing || event.pointerId !== sketch.pointer) return;
   state.drawing.drawing = false;
   state.drawing.lastPoint = null;
-  els.drawingCanvas.releasePointerCapture?.(event.pointerId);
+  sketch.pointer = null;
+  if (els.drawingCanvas.hasPointerCapture?.(event.pointerId)) els.drawingCanvas.releasePointerCapture(event.pointerId);
+  updateDrawingHistoryButtons();
 }
 
-function drawOnCanvas(from, to) {
+function drawOnCanvas(from, to, stroke = state.drawing) {
   const ctx = getDrawingContext();
   if (!ctx) return;
   ctx.save();
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
-  ctx.lineWidth = state.drawing.tool === "eraser" ? state.drawing.size * 1.8 : state.drawing.size;
-  ctx.strokeStyle = state.drawing.tool === "eraser" ? drawingPaperColor : state.drawing.color;
+  ctx.lineWidth = stroke.tool === "eraser" ? stroke.size * 1.8 : stroke.size;
+  ctx.strokeStyle = stroke.tool === "eraser" ? drawingPaperColor : stroke.color;
   ctx.globalCompositeOperation = "source-over";
   ctx.beginPath();
   ctx.moveTo(from.x, from.y);
   ctx.lineTo(to.x, to.y);
   ctx.stroke();
   ctx.restore();
-  if (state.drawing.tool !== "eraser" && !state.drawing.hasMarks) {
+  if (stroke.tool !== "eraser" && !state.drawing.hasMarks) {
     state.drawing.hasMarks = true;
-    els.drawingUseBtn.textContent = "放入装备格";
+    els.drawingUseBtn.textContent = sketch.editing ? "更新画作" : "放入装备格";
     els.drawingUseBtn.disabled = false;
   }
 }
 
 function clearDrawingCanvas() {
+  if (state.drawing.drawing || !state.drawing.hasMarks) return;
+  addDrawingStep({ clear: true });
   prepareDrawingCanvas();
 }
 
@@ -2832,6 +2953,7 @@ function drawingHasInk() {
 }
 
 function useDrawingAsPendingPhoto() {
+  if (!state.drawing.open || state.drawing.drawing || isEquipmentLocked()) return;
   if (!drawingHasInk()) {
     state.drawing.hasMarks = false;
     els.drawingUseBtn.textContent = "画布是空的";
@@ -2839,6 +2961,10 @@ function useDrawingAsPendingPhoto() {
     return;
   }
   const dataUrl = els.drawingCanvas.toDataURL("image/jpeg", 0.88);
+  sketch.pending = {
+    image: dataUrl,
+    pixels: getDrawingContext().getImageData(0, 0, drawingCanvasSize, drawingCanvasSize),
+  };
   state.lastPhoto = dataUrl;
   state.pendingSourceMode = "drawing";
   state.pendingCropRect = null;
@@ -2927,7 +3053,9 @@ function handleEquipmentDetailClick(event) {
 function handlePendingPhotoPreviewClick(event) {
   if (!state.lastPhoto || state.cropMode) return;
   event.stopPropagation();
-  openImageViewer(state.lastPhoto, `待鉴定${getPendingImageLabel()}`);
+  openImageViewer(state.lastPhoto, `待鉴定${getPendingImageLabel()}`, null, {
+    saveSketch: getPendingSourceMode() === "drawing",
+  });
 }
 
 function handleEquipmentDetailImageClick(event) {
@@ -2955,6 +3083,7 @@ function togglePendingCropMode() {
 function confirmPendingCrop() {
   if (!state.lastPhoto || !state.cropMode) return;
   state.pendingCropRect = normalizeCropRect(state.pendingCropRect || makeDefaultCropRect());
+  state.lootError = "";
   state.cropMode = false;
   state.cropDrag = null;
   state.viewerCropActive = false;
@@ -2983,6 +3112,7 @@ function cancelViewerCropMode() {
 
 function resetPendingCrop() {
   if (!state.lastPhoto) return;
+  state.lootError = "";
   state.pendingCropRect = null;
   state.cropMode = false;
   state.cropDrag = null;
@@ -3107,7 +3237,9 @@ function handlePendingCropPointerUp(event) {
 }
 
 function getViewerImageRenderedRect() {
-  return els.imageViewerImage.getBoundingClientRect();
+  const image = els.imageViewerImage;
+  const box = image.getBoundingClientRect();
+  return { left: box.left + image.clientLeft, top: box.top + image.clientTop, width: image.clientWidth, height: image.clientHeight };
 }
 
 function pointerToViewerPoint(event) {
@@ -3115,37 +3247,63 @@ function pointerToViewerPoint(event) {
 }
 
 function handleViewerCropPointerDown(event) {
-  if (!state.viewerCropActive || !state.cropMode || isAnalyzingPhoto() || !state.lastPhoto) return;
+  if (!state.viewerCropActive || !state.cropMode || isAnalyzingPhoto() || !state.lastPhoto || state.viewerCropDrag || event.button !== 0) return;
   event.preventDefault();
   event.stopPropagation();
-  const point = pointerToViewerPoint(event);
-  state.viewerCropDrag = { start: point, current: point };
-  state.pendingCropRect = { x: point.x, y: point.y, width: 0.08, height: 0.08 };
+  const image = getViewerImageRenderedRect();
+  const start = pointerToImagePoint(event, image);
+  const box = normalizeCropRect(state.pendingCropRect) || makeDefaultCropRect();
+  const dx = start.x - box.x;
+  const dy = start.y - box.y;
+  const right = dx > box.width / 2;
+  const bottom = dy > box.height / 2;
+  // 触屏角标的热区比图形大，仍要为很小的选框留出可平移的中心。
+  const radius = event.pointerType === "mouse" ? 12 : 23;
+  const nearX = Math.abs(dx - (right ? box.width : 0)) <= Math.min(radius / image.width, box.width * 0.38);
+  const nearY = Math.abs(dy - (bottom ? box.height : 0)) <= Math.min(radius / image.height, box.height * 0.38);
+  const inside = dx >= 0 && dx <= box.width && dy >= 0 && dy <= box.height;
+  const action = nearX && nearY ? "resize" : inside ? "move" : "create";
+  state.viewerCropDrag = { pointer: event.pointerId, box, start, action, right, bottom };
   els.imageViewerImage.setPointerCapture?.(event.pointerId);
-  renderViewerCropOverlay();
 }
 
 function handleViewerCropPointerMove(event) {
-  if (!state.viewerCropActive || !state.cropMode || !state.viewerCropDrag) return;
+  const drag = state.viewerCropDrag;
+  if (!state.viewerCropActive || !drag || event.pointerId !== drag.pointer) return;
   event.preventDefault();
-  const current = pointerToViewerPoint(event);
-  const start = state.viewerCropDrag.start;
-  state.viewerCropDrag.current = current;
-  state.pendingCropRect = normalizeCropRect({
-    x: Math.min(start.x, current.x),
-    y: Math.min(start.y, current.y),
-    width: Math.abs(current.x - start.x),
-    height: Math.abs(current.y - start.y),
-  });
+  const cursor = pointerToViewerPoint(event);
+  const { start, box, action, right, bottom } = drag;
+  const dx = cursor.x - start.x;
+  const dy = cursor.y - start.y;
+  if (action === "move") {
+    state.pendingCropRect = {
+      ...box,
+      x: clampNumber(box.x + dx, 0, 1 - box.width),
+      y: clampNumber(box.y + dy, 0, 1 - box.height),
+    };
+  } else if (action === "resize") {
+    const x = right ? box.x : clampNumber(box.x + dx, 0, box.x + box.width - 0.08);
+    const y = bottom ? box.y : clampNumber(box.y + dy, 0, box.y + box.height - 0.08);
+    const x2 = right ? clampNumber(box.x + box.width + dx, x + 0.08, 1) : box.x + box.width;
+    const y2 = bottom ? clampNumber(box.y + box.height + dy, y + 0.08, 1) : box.y + box.height;
+    state.pendingCropRect = normalizeCropRect({ x, y, width: x2 - x, height: y2 - y });
+  } else if (dx || dy) {
+    state.pendingCropRect = normalizeCropRect({
+      x: Math.min(start.x, cursor.x), y: Math.min(start.y, cursor.y),
+      width: Math.abs(dx), height: Math.abs(dy),
+    });
+  }
   renderViewerCropOverlay();
 }
 
 function handleViewerCropPointerUp(event) {
-  if (!state.viewerCropActive || !state.cropMode || !state.viewerCropDrag) return;
+  const drag = state.viewerCropDrag;
+  if (!drag || event.pointerId !== drag.pointer) return;
   event.preventDefault();
   event.stopPropagation();
+  if (event.type === "pointercancel") state.pendingCropRect = drag.box;
+  else handleViewerCropPointerMove(event);
   state.viewerCropDrag = null;
-  state.pendingCropRect = normalizeCropRect(state.pendingCropRect || makeDefaultCropRect());
   els.imageViewerImage.releasePointerCapture?.(event.pointerId);
   renderViewerCropOverlay();
 }
@@ -3229,12 +3387,35 @@ function handleDocumentClickForInfoMode(event) {
   }
 }
 
+async function savePendingDrawing() {
+  if (!state.lastPhoto || getPendingSourceMode() !== "drawing") return;
+  let source = state.lastPhoto;
+  if (sketch.pending?.image === source) {
+    // 优先导出画板原始像素，不拿送往鉴定台的 JPEG 反复压缩。
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = drawingCanvasSize;
+    canvas.getContext("2d").putImageData(sketch.pending.pixels, 0, 0);
+    source = canvas.toDataURL("image/png");
+  }
+  const ext = source.startsWith("data:image/png") ? "png" : "jpg";
+  await saveImageDataUrl(source, `图片勇者-画作-${Date.now()}.${ext}`, "画作已保存。", { fallbackCaption: "待鉴定画作" });
+}
+
 function openImageViewer(src, caption = "", quality = null, options = {}) {
   if (!src) return;
   const safeQuality = quality && quality.key ? quality : null;
   els.imageViewerImage.src = src;
   const captionText = safeQuality?.label ? `${safeQuality.label} · ${caption}` : caption;
-  els.imageViewerCaption.textContent = options.cropMode ? "拖出主体范围后点确认" : options.saveHint ? `${captionText} · 长按图片保存` : captionText;
+  els.imageViewerCaption.textContent = options.cropMode ? "只鉴定亮框内的部分" : options.saveHint ? `${captionText} · 长按图片保存` : captionText;
+  els.imageViewerCaption.classList.toggle("with-save", Boolean(options.saveSketch));
+  if (options.saveSketch) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "sketch-save";
+    button.innerHTML = '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>保存画作';
+    button.addEventListener("click", savePendingDrawing);
+    els.imageViewerCaption.append(button);
+  }
   els.imageViewer.classList.toggle("is-save-fallback", Boolean(options.saveHint));
   els.imageViewer.classList.toggle("is-crop-editor", Boolean(options.cropMode));
   els.viewerCropActions.hidden = !options.cropMode;
@@ -3263,15 +3444,63 @@ function closeImageViewer() {
   delete els.imageViewerCaption.dataset.quality;
 }
 
-async function downloadCareerSummaryImage() {
+function downloadCareerSummaryImage() {
   if (!state.careerSummary && !state.gameClear && !isPlayerDefeated()) return;
+  const dialog = byId("shareDialog");
+  if (dialog.open) return;
   const summary = state.careerSummary || buildLocalCareerSummary();
   const snapshot = summary.snapshot || buildCareerSnapshot();
   const outcome = getCareerSummaryOutcome(summary);
-  const image = await makeCareerSummaryImage(summary, snapshot);
-  await saveImageDataUrl(image, `photo-hero-${outcome}-ending-${new Date().toISOString().slice(0, 10)}.png`, "塔史分享图已保存。", {
-    fallbackCaption: outcome === "defeat" ? "战败塔史分享图" : "通关塔史分享图",
-  });
+  const preview = byId("sharePreview");
+  const toggle = byId("shareHidePictures");
+  const save = byId("shareSave");
+  const status = byId("shareStatus");
+  const canHide = (snapshot.allItems || snapshot.topItems || []).some(item => item.sourceMode !== "random" && item.image);
+  let generation = 0;
+  let image = "";
+  stopCareerSummaryAutoScroll({ dismissed: true });
+  toggle.checked = false;
+  toggle.closest("label").hidden = !canHide;
+  const refresh = async () => {
+    // 快速连点时只接受最后一次的预览，换图过程中禁用保存，避免错存原图。
+    const key = ++generation;
+    save.disabled = true;
+    image = "";
+    preview.removeAttribute("src");
+    status.textContent = "正在绘制分享图…";
+    try {
+      const url = await makeCareerSummaryImage(summary, snapshot, { hidePictures: toggle.checked });
+      if (!dialog.open || key !== generation) return;
+      preview.src = url;
+      await preview.decode();
+      if (!dialog.open || key !== generation) return;
+      image = url;
+      status.textContent = toggle.checked ? "已替换为来源图标。装备名和塔史正文仍会显示。"
+        : canHide ? "当前分享图包含自己的照片或画作。" : "分享图的标题、战绩和装备均来自本局。";
+      save.disabled = false;
+    } catch {
+      if (dialog.open && key === generation) status.textContent = "分享图生成失败，关闭后可重新尝试。";
+    }
+  };
+  toggle.onchange = refresh;
+  save.onclick = async () => {
+    if (!image || save.disabled || !dialog.open) return;
+    const output = image;
+    save.disabled = true;
+    dialog.close();
+    await saveImageDataUrl(output, `photo-hero-${outcome}-ending-${new Date().toISOString().slice(0, 10)}.png`, "塔史分享图已保存。", {
+      fallbackCaption: outcome === "defeat" ? "战败塔史分享图" : "通关塔史分享图",
+    });
+  };
+  dialog.addEventListener("close", () => {
+    generation++;
+    image = "";
+    preview.removeAttribute("src");
+    toggle.onchange = null;
+    save.onclick = null;
+  }, { once: true });
+  dialog.showModal();
+  refresh();
 }
 
 async function saveSelectedPhotoImage() {
@@ -3430,120 +3659,187 @@ async function loadCareerIcon(key) {
   return loadImage("data:image/svg+xml;charset=UTF-8," + encodeURIComponent(svg));
 }
 
-async function makeCareerSummaryImage(summary, snapshot) {
-  const width = 900;
-  const margin = 65;
+// 导出复用塔门的像素楼群。先按游戏原网格绘制，再做无平滑放大。
+function paintCareerSky(ctx, width, height, defeat, dawn) {
+  const sky = ctx.createRadialGradient(width * .77, height * .69, 0, width * .77, height * .69, width * .81);
+  sky.addColorStop(0, defeat ? "#b64b5d" : dawn ? "#ffce7a" : "#6660b7");
+  sky.addColorStop(.32, defeat ? "#592951" : dawn ? "#915a82" : "#353470");
+  sky.addColorStop(.7, defeat ? "#2e193e" : dawn ? "#423269" : "#1f265e");
+  sky.addColorStop(1, "#11173e");
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, width, height);
+  const tower = document.createElement("canvas");
+  tower.width = 288;
+  tower.height = 100;
+  const art = tower.getContext("2d");
+  art.fillStyle = "#fff0bd";
+  for (const [x, y] of [[12, 8], [40, 26], [69, 18], [116, 7], [162, 13], [170, 27], [187, 33], [226, 18], [259, 10], [275, 23], [280, 36]]) {
+    art.fillRect(x, y, 1, 1);
+  }
+  art.save();
+  art.translate(183, 7);
+  art.fillStyle = defeat ? "#f6ae93" : "#ffeca1";
+  art.fill(new Path2D(dawn
+    ? "M7 3h6v1h2v2h2v8h-2v2h-2v1H7v-1H5v-2H3V6h2V4h2z"
+    : "M8 3h4v1h-2v2H8v6h2v2h5v-1h2v-1h1v2h-2v2h-2v1H7v-1H5v-2H3V7h2V5h3z"));
+  if (dawn) {
+    art.fillStyle = "#ffdda2";
+    art.fill(new Path2D("M1 11h14v1H1zM5 14h14v1H5z"));
+  }
+  art.restore();
+  for (const part of document.querySelectorAll(".tower-horizon path")) {
+    const path = new Path2D(part.getAttribute("d"));
+    art.globalAlpha = Number(part.getAttribute("opacity") || 1);
+    if (part.getAttribute("fill") !== "none") {
+      art.fillStyle = part.getAttribute("fill");
+      art.fill(path);
+    }
+    if (part.hasAttribute("stroke")) {
+      art.strokeStyle = part.getAttribute("stroke");
+      art.lineWidth = Number(part.getAttribute("stroke-width") || 1);
+      art.stroke(path);
+    }
+  }
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(tower, 0, height - width * 100 / 288, width, width * 100 / 288);
+  const shade = ctx.createLinearGradient(0, 0, width * .64, 0);
+  shade.addColorStop(0, "#0b113abb");
+  shade.addColorStop(1, "#0b113a00");
+  ctx.fillStyle = shade;
+  ctx.fillRect(0, 0, width, height);
+}
+
+async function makeCareerSummaryImage(summary, snapshot, { hidePictures = false } = {}) {
+  const width = 600;
+  const margin = 34;
   const bodyWidth = width - margin * 2;
-  const scale = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
   const canvas = document.createElement("canvas");
   const ctx = canvas.getContext("2d");
-  const font = ' "Microsoft YaHei UI", "PingFang SC", sans-serif';
-  const bodyFont = "500 25px" + font;
+  const font = ' "Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", sans-serif';
   const parsed = getCareerSummaryParagraphs(summary);
-  ctx.font = bodyFont;
-  const paragraphs = parsed.paragraphs.map((text) => layoutCareerParagraph(ctx, text, bodyWidth - 24));
-  const lines = paragraphs.reduce((sum, p) => sum + p.length, 0);
-  const galleryY = 410 + lines * 42 + paragraphs.length * 16;
+  const defeat = isDefeatCareerSummary(summary);
+  const dawn = !defeat && snapshot.trueEnding;
+  const mode = normalizeHeroMode(snapshot.playMode || state.playMode);
+  const milestones = getCareerMilestoneStats(snapshot);
   const items = (snapshot.allItems || snapshot.topItems || []).slice(0, equipmentVisibleSlots);
   const rows = Math.ceil(items.length / 5);
-  const height = galleryY + (rows ? rows * 151 : 59) + 124;
-  canvas.width = width * scale;
-  canvas.height = height * scale;
-  ctx.scale(scale, scale);
-  const isDefeat = isDefeatCareerSummary(summary);
-  const accent = isDefeat ? "#ff9983" : "#ffcc70";
-  const mode = normalizeHeroMode(snapshot.playMode || state.playMode);
-  const base = ctx.createLinearGradient(0, 0, width * .48, height * .65);
-  base.addColorStop(0, isDefeat ? "#432931" : "#363044");
-  base.addColorStop(.48, "#202b40");
-  base.addColorStop(1, "#111929");
-  ctx.fillStyle = base;
-  ctx.fillRect(0, 0, width, height);
-  ctx.strokeStyle = isDefeat ? "#a76059" : "#967745";
-  ctx.lineWidth = 2;
-  ctx.strokeRect(26, 26, width - 52, height - 52);
+  ctx.font = "500 17px" + font;
+  const paragraphs = parsed.paragraphs.map(text => layoutCareerParagraph(ctx, text, bodyWidth - 5));
+  const galleryY = 333 + paragraphs.reduce((sum, p) => sum + p.length * 32 + 11, 0);
+  const height = galleryY + (rows ? rows * 116 : 48) + 88;
+  const scale = Math.min(3, 4092 / height);
+  canvas.width = Math.round(width * scale);
+  canvas.height = Math.round(height * scale);
+  ctx.scale(canvas.width / width, canvas.height / height);
   const label = (text, x, y, style, color, maxWidth = bodyWidth) => {
     ctx.fillStyle = color;
     ctx.font = style + font;
     ctx.fillText(text, x, y, maxWidth);
   };
-  const rule = (y) => {
-    ctx.fillStyle = "#ffffff2e";
-    ctx.fillRect(margin, y, bodyWidth, 1);
-  };
-  label(`图片勇者    /    ${formatCareerSubtitle(summary, snapshot)}`, margin, 88, "700 23px", accent);
-  label(parsed.title, margin - 2, 159, "900 47px", "#fff5dc", bodyWidth - 125);
-  const emblem = await loadCareerIcon(mode);
-  ctx.imageSmoothingEnabled = false;
-  ctx.drawImage(emblem, width - margin - 95, 71, 90, 90);
-  ctx.imageSmoothingEnabled = true;
-  const milestones = getCareerMilestoneStats(snapshot);
-  label(`${getGameTitle(mode)} · ${snapshot.formLabel}     击败 ${snapshot.killCount} 只怪物     剩余${getResourceName(mode)} ${snapshot.film}${milestones.allPerfect ? "     四项圆满" : ""}`,
-    margin, 214, "600 23px", "#cfdaed");
-  rule(245);
+  const body = ctx.createLinearGradient(0, 220, 0, height);
+  body.addColorStop(0, "#0a0f35");
+  body.addColorStop(.45, "#141e4d");
+  body.addColorStop(1, "#1a1c46");
+  ctx.fillStyle = body;
+  ctx.fillRect(0, 0, width, height);
+  paintCareerSky(ctx, width, 222, defeat, dawn);
+  const accent = defeat ? "#ffb695" : "#ffdf82";
+  const [emblem, crown] = await Promise.all([loadCareerIcon(mode), loadCareerIcon("crown")]);
+  ctx.drawImage(emblem, margin, 26, 26, 26);
+  label("图片勇者", 69, 46, "800 15px", "#fff3c1");
+  label(`│  ${getGameTitle(mode)} · ${snapshot.formLabel}`, 141, 46, "600 13px", "#d8e4ff", 214);
+  ctx.save();
+  ctx.shadowColor = "#16163e";
+  ctx.shadowOffsetY = 3 * scale;
+  label(parsed.title, margin, 102, "900 33px", "#fff3c3", 393);
+  ctx.restore();
+  const [endLabel, ...place] = formatCareerSubtitle(summary, snapshot).split(" · ");
+  const badgeWidth = endLabel.length * 14 + 16;
+  ctx.fillStyle = accent;
+  roundRect(ctx, margin, 120, badgeWidth, 26, 4);
+  ctx.fill();
+  label(endLabel, margin + 8, 138, "800 14px", "#24182f");
+  label(place.join(" · "), margin + badgeWidth + 10, 139, "700 15px", "#fff6e6", 288);
+  label(`击败 ${snapshot.killCount} 只怪物`, margin, 202, "750 16px", "#fff2ba", 145);
+  label(`剩余${getResourceName(mode)} ${snapshot.film}`, 182, 202, "750 16px", "#fff2ba", 180);
+  if (milestones.allPerfect) label("四项圆满", 365, 202, "800 16px", "#88fdd2");
+  ctx.fillStyle = "#91a9f04a";
+  for (const y of [238, 286]) ctx.fillRect(margin, y, bodyWidth, 1);
   milestones.entries.forEach((entry, i) => {
     const x = margin + i * bodyWidth / 4;
-    label(entry.label, x, 296, "600 22px", "#c1cde0");
-    label(`${entry.count}/${entry.target}`, x + 62, 297, "800 28px", entry.perfect ? "#7ae4b2" : "#fff4d7");
+    if (i) {
+      ctx.fillStyle = "#91a9f04a";
+      ctx.fillRect(x, 248, 1, 28);
+    }
+    label(entry.label, x + 14, 268, "600 15px", "#becdf4", 42);
+    label(`${entry.count} / ${entry.target}`, x + 57, 269, "800 18px", entry.perfect ? "#78edbb" : "#eff5ff", 65);
   });
-  label(formatCareerAbilityLine(snapshot), margin, 343, "500 21px", "#bac9e2");
-  rule(371);
-  let y = 424;
+  ctx.textAlign = "center";
+  label(formatCareerAbilityLine(snapshot), width / 2, 314, "500 13px", "#c8d4f5");
+  ctx.textAlign = "left";
+  let y = 352;
   for (const paragraph of paragraphs) {
     for (const line of paragraph) {
-      label(line, margin, y, "500 25px", "#edf1fa");
-      y += 42;
+      label(line, margin, y, "500 17px", "#f0f5ff");
+      y += 32;
     }
-    y += 16;
+    y += 11;
   }
-  rule(galleryY + 6);
-  label(isDefeat ? "遗落在塔中的装备" : "塔史记名装备", margin, galleryY + 56, "700 26px", accent);
-  if (!items.length) label("背包里没留下装备。", margin, galleryY + 108, "500 23px", "#bdc9da");
-  const images = await Promise.all(items.map(async (item) => {
+  ctx.drawImage(crown, margin, galleryY + 1, 20, 20);
+  label(defeat ? "遗落在塔中的装备" : "塔史记名装备", margin + 26, galleryY + 18, "750 17px", accent);
+  const ruleStart = defeat ? 211 : 178;
+  ctx.fillStyle = "#b59be550";
+  ctx.fillRect(ruleStart, galleryY + 12, width - margin - ruleStart, 1);
+  if (!items.length) label("背包里没留下装备。", margin, galleryY + 62, "500 15px", "#bdc9da");
+  // 隐藏时不读取原图，更不把它先绘入底层。即使图标加载失败也不会恢复成照片。
+  const images = await Promise.all(items.map(async item => {
     try {
       if (item.sourceMode === "random") return await loadCareerIcon(pixelArt.itemIcon(item.name));
-      return item.image ? await loadImage(item.image) : null;
+      if (hidePictures || !item.image) return await loadCareerIcon(item.sourceMode === "drawing" ? "drawing" : "photo");
+      return await loadImage(item.image);
     } catch {
       return null;
     }
   }));
-  const gap = 12;
+  const gap = 10;
   const cell = (bodyWidth - 4 * gap) / 5;
   items.forEach((item, index) => {
     const x = margin + index % 5 * (cell + gap);
-    const top = galleryY + 80 + Math.floor(index / 5) * 151;
+    const top = galleryY + 34 + Math.floor(index / 5) * 116;
     const color = getQualityCanvasColor(item.qualityKey || getItemQuality(item.score || 0).key);
     ctx.save();
-    roundRect(ctx, x, top, cell, 137, 8);
+    roundRect(ctx, x, top, cell, 104, 8);
+    ctx.fillStyle = "#0b1332bb";
+    ctx.fill();
+    ctx.strokeStyle = "#6a7b9c88";
+    ctx.lineWidth = 1;
+    ctx.stroke();
     ctx.clip();
-    ctx.fillStyle = color.bg;
-    ctx.fillRect(x, top, cell, 137);
+    ctx.fillStyle = color.border;
+    ctx.fillRect(x, top + 101, cell, 3);
     const img = images[index];
-    if (img && item.sourceMode === "random") {
+    if (img && (item.sourceMode === "random" || hidePictures || !item.image)) {
       ctx.imageSmoothingEnabled = false;
-      ctx.drawImage(img, x + (cell - 76) / 2, top + 13, 76, 76);
+      ctx.drawImage(img, x + (cell - 55) / 2, top + 13, 55, 55);
     } else if (img) {
+      const size = 66;
+      const ratio = Math.min(size / img.width, size / img.height);
       ctx.save();
-      ctx.beginPath();
-      ctx.rect(x, top, cell, 94);
+      roundRect(ctx, x + (cell - size) / 2, top + 7, size, size, 6);
+      ctx.fillStyle = "#fffaf0";
+      ctx.fill();
       ctx.clip();
-      drawImageCover(ctx, img, x, top, cell, 94);
+      ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(img, x + (cell - img.width * ratio) / 2, top + 40 - img.height * ratio / 2, img.width * ratio, img.height * ratio);
       ctx.restore();
     }
     ctx.textAlign = "center";
-    label(shortenText(item.name || "装备", 7), x + cell / 2, top + 121, "700 19px", color.text, cell - 12);
-    ctx.fillStyle = color.border;
-    ctx.fillRect(x, top + 133, cell, 4);
+    label(item.name || "装备", x + cell / 2, top + 92, "700 13px", "#eef3ff", cell - 10);
     ctx.restore();
   });
+  ctx.textAlign = "center";
+  label(`—　图片勇者　·　${defeat ? "旧塔残页" : "塔顶留念"}　—`, width / 2, height - 21, "500 12px", "#a3b9ec");
   return canvas.toDataURL("image/png");
-}
-
-function drawImageCover(ctx, image, x, y, width, height) {
-  const scale = Math.max(width / image.naturalWidth, height / image.naturalHeight);
-  const drawWidth = image.naturalWidth * scale;
-  const drawHeight = image.naturalHeight * scale;
-  ctx.drawImage(image, x + (width - drawWidth) / 2, y + (height - drawHeight) / 2, drawWidth, drawHeight);
 }
 
 function getQualityCanvasColor(key) {
@@ -4215,6 +4511,7 @@ function applyPreset(presetId, persist = false) {
   if (persist) {
     els.panelContent.scrollTop = 0;
     setChatResult("", false, "idle");
+    if (needsAppraisalSettings(state.lootError)) state.lootError = "";
     saveConfig(false);
   } else {
     renderApiStatus();
@@ -4600,11 +4897,15 @@ function getMissingConfigFields(config) {
   return missing;
 }
 
-function getPhotoApiConfigHint() {
-  if (hasPendingPhoto() ? isRandomMode(getPendingSourceMode()) : isRandomMode()) return "";
+function needsAppraisalSettings(error) {
+  return /拒绝了|模型权限|核对设置|未找到接口|检查已安装|模型不可用|不接受图片|没有接收图片|不支持图片/.test(error);
+}
+
+function getPhotoApiConfigHint(mode = hasPendingPhoto() ? getPendingSourceMode() : state.playMode) {
+  if (isRandomMode(mode)) return "";
   const config = getConfigFromInputs();
   const missing = getMissingConfigFields(config);
-  if (missing.length) return `请先打开右上角的「鉴定」，填好${missing.join("、")}。`;
+  if (missing.length) return `请先打开右上角的「鉴定台」，填好${missing.join("、")}。`;
   return getUnsupportedVisionModelMessage(config);
 }
 
@@ -4974,6 +5275,7 @@ function showRetryableAppraisalError(message) {
 }
 
 function clearPendingPhoto(options = {}) {
+  sketch.pending = null;
   state.lastPhoto = "";
   state.pendingSourceMode = state.playMode;
   state.pendingCropRect = null;
@@ -6514,12 +6816,7 @@ function receiveItem(item, message) {
     appraisalImage: "",
   };
   const targetSlot = Number.isInteger(state.pendingPhotoSlotIndex) ? state.pendingPhotoSlotIndex : getSelectedSlotIndex();
-  state.lastPhoto = "";
-  state.pendingSourceMode = state.playMode;
-  state.pendingCropRect = null;
-  state.cropMode = false;
-  state.cropDrag = null;
-  state.pendingPhotoSlotIndex = targetSlot;
+  clearPendingPhoto({ keepSelectedSlot: true, slotIndex: targetSlot });
   const rewardText = fullItem.tooLarge
     ? `${message} 记录 ${fullItem.itemName}，无法提供属性。`
     : `${message} 获得 ${fullItem.itemName}。`;
@@ -6549,7 +6846,6 @@ function replaceInventoryItemAt(slotIndex, item, message) {
   state.lootError = "";
   const oldStats = getPlayerStats();
   const oldShield = state.player.shield;
-  const matchup = captureEquipmentMatchup();
   state.inventory[index] = fullItem;
   state.selectedSlotIndex = index;
   state.pendingPhotoSlotIndex = index;
@@ -6558,7 +6854,7 @@ function replaceInventoryItemAt(slotIndex, item, message) {
   const newStats = getPlayerStats();
   state.player.hp = Math.min(state.player.hp, newStats.maxHp);
   syncShieldAfterEquipmentChange(oldStats.shield, newStats.shield, oldShield);
-  revealEquipment(matchup);
+  revealEquipment();
   addLog(message);
   addBattleEvent(message, "item");
   playSoundEffect("appraisalSuccess");
@@ -6589,6 +6885,58 @@ function findCurrentPhotoDuplicate(photoKey, sourcePhotoKey = "", cropRect = nul
   }) || null;
 }
 
+function isLocalAppraisal(config) {
+  return config.presetId === "ollama" || isLocalCustomApi(config);
+}
+
+function addUiText(parent, tag, className, content) {
+  const el = document.createElement(tag);
+  if (className) el.className = className;
+  if (content != null) el.textContent = content;
+  parent.append(el);
+  return el;
+}
+
+function getAppraisalSubject(mode, crop) {
+  return mode === "drawing" ? "画作" : crop ? "选区" : "照片";
+}
+
+// 展示即将发送的两张图，绝不使用圈选前的原图代替旧装备缩略图。
+function confirmDuplicateUpload(current, known, signal) {
+  const dialog = byId("matchDialog");
+  if (signal?.aborted || dialog.open) return Promise.resolve(false);
+  const subject = getAppraisalSubject(current.sourceMode, current.cropRect);
+  const images = byId("matchImages");
+  byId("matchHost").textContent = new URL(current.appraisalOrigin).host;
+  byId("matchInfo").textContent = `本次${subject}已发送。查重会再发送下方两张图，服务商可能另计费。`;
+  byId("matchNotice").textContent = `取消后保留${current.cropRect ? "照片和选区" : subject}，不扣${getResourceName(current.sourceMode)}。`;
+  images.replaceChildren();
+  images.classList.toggle("match-lineart", current.sourceMode === "drawing");
+  for (const [item, slot, name] of [
+    [known, state.inventory.indexOf(known), formatItemDisplayName(known)],
+    [current, state.pendingPhotoSlotIndex, `本次${subject}`],
+  ]) {
+    const figure = addUiText(images, "figure");
+    const img = addUiText(figure, "img");
+    img.src = item.appraisalImage || item.image;
+    img.alt = name;
+    const caption = addUiText(figure, "figcaption");
+    addUiText(caption, "span", "match-index", String(slot + 1).padStart(2, "0"));
+    addUiText(caption, "span", "", name);
+  }
+  return new Promise(resolve => {
+    const abort = () => dialog.close("cancel");
+    dialog.returnValue = "";
+    dialog.addEventListener("close", () => {
+      signal?.removeEventListener("abort", abort);
+      images.replaceChildren();
+      resolve(!signal?.aborted && dialog.returnValue === "send");
+    }, { once: true });
+    signal?.addEventListener("abort", abort, { once: true });
+    dialog.showModal();
+  });
+}
+
 async function findDuplicateIdentifiedItem(item, config = null, signal = null) {
   if (!item || item.tooLarge || item.sourceMode === "random" || item.photoKey === pendingDuplicatePhotoKey) return null;
   const exact = findCurrentPhotoDuplicate(item.photoKey, item.sourcePhotoKey, item.cropRect, item.sourceMode);
@@ -6607,7 +6955,18 @@ async function findDuplicateIdentifiedItem(item, config = null, signal = null) {
     }
   }
   if (!best) return null;
-  if (signal && signal === state.analysisRequest?.controller.signal) setBusy("正在比对背包中的相似物品…");
+  const local = isLocalAppraisal(config);
+  if (!local && !await confirmDuplicateUpload(item, best, signal)) {
+    // 拒绝查重即取消整次鉴定，不能作为“未重复”继续结算。
+    if (signal && signal === state.analysisRequest?.controller.signal && !signal.aborted) cancelAnalyzePhoto();
+    throw new DOMException("已取消鉴定", "AbortError");
+  }
+  if (signal?.aborted) throw new DOMException("已取消鉴定", "AbortError");
+  if (signal && signal === state.analysisRequest?.controller.signal) {
+    state.analysisRequest.comparing = local ? "本机正在比对两张图…" : `两图已发给 ${new URL(item.appraisalOrigin).host}，正在查重…`;
+    setBusy(state.analysisRequest.comparing);
+    renderEquipmentDetail();
+  }
   return await compareIdentifiedObjects(config, item, best, signal) ? best : null;
 }
 
@@ -6718,7 +7077,6 @@ function addInventoryItem(item, message, preferredSlotIndex = getSelectedSlotInd
   state.lootError = "";
   const oldStats = getPlayerStats();
   const oldShield = state.player.shield;
-  const matchup = captureEquipmentMatchup();
   const slotIndex = addInventoryItemDirect(item, preferredSlotIndex);
   if (slotIndex < 0) {
     showLootError("装备格已满，先丢弃一个装备再鉴定。");
@@ -6732,7 +7090,7 @@ function addInventoryItem(item, message, preferredSlotIndex = getSelectedSlotInd
   const newStats = getPlayerStats();
   state.player.hp = Math.min(state.player.hp, newStats.maxHp);
   syncShieldAfterEquipmentChange(oldStats.shield, newStats.shield, oldShield);
-  revealEquipment(matchup);
+  revealEquipment();
   addLog(message);
   addBattleEvent(message, "item");
   playSoundEffect("appraisalSuccess");
@@ -6752,16 +7110,16 @@ function addInventoryItemDirect(item, preferredSlotIndex = getSelectedSlotIndex(
   return slotIndex;
 }
 
-function syncShieldAfterEquipmentChange(oldMaxShield, newMaxShield, oldCurrentShield = state.player.shield) {
+function syncShieldAfterEquipmentChange(oldMaxShield, newMaxShield, oldCurrentShield = state.player.shield, player = state.player) {
   const oldMax = Math.max(0, Number(oldMaxShield) || 0);
   const newMax = Math.max(0, Number(newMaxShield) || 0);
   const current = Math.max(0, Number(oldCurrentShield) || 0);
   if (newMax > oldMax) {
-    state.player.shield = newMax;
+    player.shield = newMax;
   } else {
-    state.player.shield = Math.min(current, newMax);
+    player.shield = Math.min(current, newMax);
   }
-  state.player.shieldMonsterId = "";
+  player.shieldMonsterId = "";
 }
 
 function formatItemDisplayName(item) {
@@ -6996,7 +7354,7 @@ function reappraiseRandomEquipment(slotIndex, originalItem, cost) {
   const nextItem = makeRandomEquipment();
   nextItem.reappraisedFromId = originalItem.id || "";
   nextItem.reappraisedAt = Date.now();
-  return replaceInventoryItemAt(slotIndex, nextItem, `重鉴定完成。${formatItemDisplayName(originalItem)} 变为 ${formatItemDisplayName(nextItem)}。`);
+  return replaceInventoryItemAt(slotIndex, nextItem, `重抽完成。${formatItemDisplayName(originalItem)} 变为 ${formatItemDisplayName(nextItem)}。`);
 }
 
 function createEmptyInventorySlots() {
@@ -7087,6 +7445,11 @@ function toggleAutoBattle() {
 }
 
 function handlePrimaryAction() {
+  const finalReport = getFinalBattleReport();
+  if (finalReport) {
+    showBattleReview(finalReport, true, els.attackBtn);
+    return;
+  }
   if (state.gameClear) {
     showCareerSummary();
     return;
@@ -7113,6 +7476,68 @@ function handlePrimaryAction() {
     return;
   }
   toggleAutoBattle();
+}
+
+// 同一个位置会从“逃跑”切成“绕过”或“离开”。保护只拦截上一次落指附近的连点。
+let retreatGuard = null;
+let retreatGuardTimer = 0;
+
+function clearRetreatGuard() {
+  clearTimeout(retreatGuardTimer);
+  retreatGuard = null;
+}
+
+function bindRetreatControl() {
+  const button = els.fleeBtn;
+  const row = button.closest(".floor-action-row");
+  const dialog = byId("rescueLeave");
+  let pressedDuringGuard = false;
+  let promptedAt = 0;
+  let encounter = "";
+  const blocked = event => retreatGuard && performance.now() < retreatGuard.until &&
+    (button.contains(event.target) || Math.hypot(event.clientX - retreatGuard.x, event.clientY - retreatGuard.y) < 23);
+  row.addEventListener("pointerdown", event => { pressedDuringGuard = Boolean(blocked(event)); }, true);
+  row.addEventListener("click", event => {
+    const suppress = blocked(event) || (event.detail && pressedDuringGuard);
+    pressedDuringGuard = false;
+    if (suppress) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
+  }, true);
+  button.addEventListener("keydown", event => {
+    if (event.repeat && (event.key === "Enter" || event.key === " ")) event.preventDefault();
+  });
+  button.addEventListener("click", event => {
+    if (canRetreatCurrentBattle()) {
+      if (!retreatCurrentBattle()) return;
+      retreatGuard = { x: event.clientX, y: event.clientY, until: performance.now() + 500 };
+      renderFloorActions();
+      retreatGuardTimer = setTimeout(() => {
+        clearRetreatGuard();
+        renderFloorActions();
+      }, 500);
+      return;
+    }
+    if (!canBypassCurrentFloor()) return;
+    if (!isHiddenLayerActive()) {
+      fleeCurrentFloor();
+      return;
+    }
+    const config = getHiddenLayerConfig();
+    if (!config || dialog.open) return;
+    encounter = state.encounterId;
+    promptedAt = performance.now();
+    byId("leaveNpc").src = getNpcImageUrl(config.npcKey);
+    byId("leaveTitle").textContent = `${config.npcName}还没获救`;
+    byId("leaveWarning").textContent = config.index === 4 ? "无法达成真结局" : `无法再救${config.npcName}`;
+    dialog.showModal();
+  });
+  byId("leaveConfirm").addEventListener("click", event => {
+    if (!dialog.open || (event.detail > 0 && performance.now() - promptedAt < 350)) return;
+    dialog.close();
+    if (encounter === state.encounterId && isHiddenLayerActive() && canBypassCurrentFloor()) fleeCurrentFloor();
+  });
 }
 
 function fleeCurrentFloor() {
@@ -7339,6 +7764,7 @@ function resetBattleSpecial() {
 
 function beginBattle(enemies) {
   lastImpact = "";
+  lastAttacker = null;
   recentEquipment = null;
   const snapshotIds = enemies.map((enemy) => enemy.id);
   state.battleSnapshot = makeBattleSnapshot(snapshotIds);
@@ -7595,6 +8021,10 @@ function ensureCurrentBattle(activeIds, forecast) {
     startHp: state.player.hp,
     startShield: state.player.shield,
     damageEstimates: Object.fromEntries(forecast.estimates),
+    forecastHp: forecast.summary?.hp,
+    forecastResult: forecast.summary?.result,
+    targets: getReviewTargets(state.enemies, activeIds, state.selectedEnemyIds),
+    turns: [],
     initialEnemyCount: activeIds.length,
     roundLimit: getBattleRoundLimit(activeIds.length),
     details: [],
@@ -7628,6 +8058,8 @@ function finishCurrentBattle(result) {
     endHp,
     endMaxHp: stats.maxHp,
     endShield: state.player.shield,
+    survivors: result === "defeat" ? getActiveBattleEnemies().filter(enemy => enemy.hp > 0)
+      .map(enemy => ({ name: enemy.name, hp: enemy.hp, order: getEnemySelectionOrder(enemy.id) })) : [],
     summary: makeBattleSummary(result, battle, hpDelta),
     expanded: false,
     finishedAt: Date.now(),
@@ -8052,6 +8484,7 @@ function normalizeTutorialState(tutorial) {
   return {
     ...defaultTutorialState,
     ...(tutorial && typeof tutorial === "object" ? tutorial : {}),
+    sharedSupplySeen: Boolean(tutorial?.sharedSupplySeen),
     photoStarted: Boolean(tutorial?.photoStarted),
     battleHintSeen: Boolean(tutorial?.battleHintSeen),
     postKillHintShown: Boolean(tutorial?.postKillHintShown),
@@ -10149,6 +10582,12 @@ function requestResetGame() {
 }
 
 function resetGame() {
+  clearRetreatGuard();
+  byId("rescueLeave").close();
+  byId("shareDialog").close();
+  els.forecastDialog.close();
+  clearTimeout(modeNoticeTimer);
+  modeNotice = "";
   stopAutoBattle();
   stopBattleTimers();
   pendingFileRead += 1;
@@ -10364,7 +10803,27 @@ function handleDiscardAction() {
     }
     return true;
   }
-  return dismantleSelectedItem();
+  if (pendingDismantle) {
+    pendingDismantle = "";
+    renderEquipmentDetail();
+    return false;
+  }
+  pendingDismantle = dismantleRiskKey(getEquipmentComparison());
+  if (!pendingDismantle) return dismantleSelectedItem();
+  renderEquipmentDetail();
+  els.discardItemBtn.focus({ preventScroll: true });
+  return false;
+}
+
+function applyDismantle(target, engine, index) {
+  const before = engine.getPlayerStats();
+  const refund = getDismantleFilmReturn(target.inventory[index]);
+  target.inventory[index] = null;
+  engine.addFilmShards(normalizeFilmAmount(refund) * 10);
+  const after = engine.getPlayerStats();
+  if (after.maxHp < before.maxHp) target.player.hp = Math.min(target.player.hp, after.maxHp);
+  syncShieldAfterEquipmentChange(before.shield, after.shield, target.player.shield, target.player);
+  return refund;
 }
 
 function dismantleSelectedItem() {
@@ -10374,17 +10833,11 @@ function dismantleSelectedItem() {
   const removed = state.inventory[index];
   if (!removed) return false;
 
-  const oldStats = getPlayerStats();
-  const oldShield = state.player.shield;
-  const returnedFilm = getDismantleFilmReturn(removed);
-  state.inventory[index] = null;
+  pendingDismantle = "";
+  const returnedFilm = applyDismantle(state, liveBattle, index);
   state.selectedItemId = "";
   state.latestItem = state.inventory.find(Boolean) || null;
   state.infoMode = "log";
-  addFilmAmount(returnedFilm);
-  const newStats = getPlayerStats();
-  if (newStats.maxHp < oldStats.maxHp) state.player.hp = Math.min(state.player.hp, newStats.maxHp);
-  syncShieldAfterEquipmentChange(oldStats.shield, newStats.shield, oldShield);
   state.lootError = "";
   setBusy("");
   addBattleEvent(`分解 ${formatItemDisplayName(removed)}，返还${getResourceName()} +${formatFilmAmount(returnedFilm)}。`, "item");
@@ -13306,7 +13759,7 @@ function render(options = {}) {
   renderApiStatus();
   renderCameraStatus();
   renderEquipmentGrid();
-  renderEquipmentDetail();
+  renderEquipmentDetail(summary);
 }
 
 // 画板与选区可以独立开关，离开编辑态时同步战斗按钮，不必再点一次怪物。
@@ -13327,6 +13780,8 @@ function renderFloorActions() {
   els.finishBattleBtn.hidden = !inBattle;
   els.finishBattleBtn.disabled = !canRetreatCurrentBattle();
   els.attackBtn.hidden = inBattle && Boolean(state.autoBattleTimer);
+  els.attackBtn.removeAttribute("aria-haspopup");
+  els.attackBtn.removeAttribute("aria-controls");
   els.attackBtn.textContent = state.gameClear
     ? "塔史结局"
     : defeated && state.careerSummary
@@ -13361,6 +13816,12 @@ function renderFloorActions() {
   if (isIntroFloor()) els.attackBtn.setAttribute("aria-label", introReady ? "进入魔塔第一层" : `全部选择${getIntroResourceBundleText()}`);
   else if (state.currentBattle) els.attackBtn.setAttribute("aria-label", els.attackBtn.textContent);
   else if (primaryNeedsSelection) els.attackBtn.setAttribute("aria-label", isHiddenLayerActive() ? "全部选择隐藏层三张卡牌" : "选择怪物后开始战斗");
+  if (bossRewardPending && selectedBossReward) {
+    const preview = getRewardNumbers(selectedBossReward);
+    els.attackBtn.textContent = preview?.action || "选择";
+    els.attackBtn.setAttribute("aria-label", `确认奖励牌，${els.attackBtn.textContent}`);
+  }
+  updateEndingAction();
   els.battleSpeedBtn.hidden = bossRewardPending || state.gameClear || defeated || isIntroFloor();
   const speed = getBattleSpeed();
   document.body.dataset.battleSpeed = String(speed);
@@ -13368,6 +13829,17 @@ function renderFloorActions() {
   els.battleSpeedBtn.title = `当前 ${speed} 倍速，点击切换到 ${getNextBattleSpeed()} 倍`;
   els.battleSpeedBtn.setAttribute("aria-label", els.battleSpeedBtn.title);
   els.battleSpeedBtn.disabled = defeated || state.gameClear || bossRewardPending;
+  if (retreatGuard && (state.currentBattle || defeated || state.gameClear || bossRewardPending || state.pendingFloorAdvance)) clearRetreatGuard();
+  els.fleeBtn.classList.toggle("retreat-hold", Boolean(retreatGuard));
+  if (retreatGuard) {
+    actionRow?.classList.add("can-flee");
+    els.fleeBtn.hidden = false;
+    els.fleeBtn.disabled = false;
+    els.fleeBtn.setAttribute("aria-disabled", "true");
+    els.fleeBtn.setAttribute("aria-label", "已撤退，恢复到战前状态");
+    return;
+  }
+  els.fleeBtn.removeAttribute("aria-disabled");
   els.fleeBtn.hidden = !canFleeCurrentFloor();
   els.fleeBtn.disabled = !canFleeCurrentFloor();
   els.fleeBtn.textContent = canRetreatCurrentBattle() ? "逃跑" : isHiddenLayerActive() ? "离开" : "绕过";
@@ -13426,11 +13898,21 @@ function renderCameraStatus() {
   els.filmCountBadge.textContent = "每次消耗 1.0";
 }
 
+function enemyEstimateText(estimate, selected, picked) {
+  if (!Number.isFinite(estimate.delta)) {
+    return !selected && picked && estimate.text === "会倒下" ? "单挑会败" : estimate.text;
+  }
+  const scope = selected && picked > 1 ? "累计" : "单挑";
+  const sign = estimate.delta > 0 ? "+" : estimate.delta < 0 ? "−" : " ";
+  return scope + sign + Math.abs(estimate.delta);
+}
+
 function renderEnemyField(enemyDamageEstimates = null) {
   els.enemyField.innerHTML = "";
   els.enemyField.classList.toggle("is-intro-field", isIntroFloor());
   els.enemyField.classList.toggle("is-reward-field", Boolean(state.bossReward));
   const estimates = enemyDamageEstimates || getEnemyDamageEstimates();
+  const picked = getSelectedEnemies().filter(enemy => !isNonCombatEnemy(enemy)).length;
   const shouldFlipIn = state.enemyFlipEncounterId === state.encounterId && !state.currentBattle && !state.autoBattleTimer;
 
   if (state.bossReward) {
@@ -13475,6 +13957,7 @@ function renderEnemyField(enemyDamageEstimates = null) {
     button.className = `enemy-card enemy-select-card${isSingleBossCard ? " is-single-boss" : ""}${isSelected ? " is-selected" : ""}${state.activeEnemyIds?.includes(enemy.id) ? " is-active" : ""}${isLocked ? " is-locked" : ""}${isDefeated ? " is-defeated" : ""}${shouldFlipIn ? " is-entering" : ""}${isFaceDown ? " is-face-down" : ""}${isFlippingDown ? " is-flipping-down" : ""}${isHit ? " is-hit" : ""}`;
     button.type = "button";
     button.dataset.enemyId = enemy.id;
+    if (state.currentBattle && state.autoBattleTimer && lastAttacker?.id === enemy.id) button.classList.add("attacker");
     if (shouldFlipIn) {
       button.style.setProperty("--flip-delay", `${Math.min(2, index) * 80}ms`);
       button.addEventListener("animationend", () => button.classList.remove("is-entering"), { once: true });
@@ -13546,7 +14029,7 @@ function renderEnemyField(enemyDamageEstimates = null) {
       </dl>
       <div class="enemy-card-result">
         <span>${dropText}</span>
-        <strong class="estimate-${estimate.state}">${escapeHtml(estimate.text)}</strong>
+        <strong class="estimate-${estimate.state}${!isSelected && picked ? " unselected-estimate" : ""}">${escapeHtml(enemyEstimateText(estimate, isSelected, picked))}</strong>
       </div>
       <div class="enemy-hp-line">
         <span>${formatEnemyHpDisplay(enemy)}</span>
@@ -13589,11 +14072,29 @@ function renderIntroRewardCards() {
   }
 }
 
+function getRewardNumbers(option) {
+  const film = getFilmCount();
+  const min = getPhotoValueMin();
+  const max = getPhotoValueMax();
+  const bonus = getGlobalFilmDropBonus();
+  if (option.type === "filmFlat" || option.type === "filmPercent") {
+    const gain = option.type === "filmFlat" ? 1 : getFilmPercentReward();
+    return { label: "立即获得", from: formatFilmAmount(film), to: formatFilmAmount(film + gain), action: `领取 +${formatFilmAmount(gain)}` };
+  }
+  if (option.type === "filmDrop") {
+    return { label: "每只额外掉落", from: formatFilmAmount(bonus / 10), to: formatFilmAmount(Math.min(999, bonus + 1) / 10), action: "掉落 +0.1" };
+  }
+  if (option.type === "valueMin") return { label: "装备价值下限", from: min, to: Math.min(999, min + 2), action: "下限 +2" };
+  if (option.type === "valueMax") return { label: "装备价值上限", from: max, to: Math.min(999, max + 3), action: "上限 +3" };
+  return null;
+}
+
 function renderBossRewardCards() {
   const options = Array.isArray(state.bossReward?.options) ? state.bossReward.options : [];
   const selectedIndex = getSelectedBossRewardIndex();
   options.forEach((option, index) => {
     const displayOption = getBossRewardDisplayOption(option);
+    const preview = getRewardNumbers(option);
     const button = document.createElement("button");
     const selected = index === selectedIndex;
     button.className = `enemy-card reward-card${selected ? " is-selected" : ""}`;
@@ -13611,7 +14112,7 @@ function renderBossRewardCards() {
           <em>${escapeHtml(displayOption.effect || "")}</em>
         </div>
       </div>
-      <p class="reward-card-desc">${escapeHtml(displayOption.desc || "选择后进入下一层。")}</p>
+      <p class="reward-card-desc">${preview ? `${preview.label}<em>${preview.from} → <span>${preview.to}</span></em>` : escapeHtml(displayOption.desc || "选择后进入下一层。")}</p>
     `;
     els.enemyField.append(button);
   });
@@ -13651,6 +14152,7 @@ function forecastBattle(enemyIds, options = {}) {
     defeatedIds: [], defeatedTypes: [], hiddenLayer: getCurrentHiddenLayer(),
     roundLimit: getBattleRoundLimit(selected.length),
     details: options.details ? [] : null,
+    turns: options.details ? [] : null,
     preview: true,
   };
   const copy = {
@@ -13666,8 +14168,15 @@ function forecastBattle(enemyIds, options = {}) {
   const preview = createBattleEngine(copy, {
     reflect: (_, defeated) => { if (defeated) reflectKill = true; },
   });
+  let activeEffects;
+  if (Number.isInteger(options.dismantleSlot) && copy.inventory[options.dismantleSlot]) {
+    applyDismantle(copy, preview, options.dismantleSlot);
+    activeEffects = preview.getEquippedPhotoEffectInstances().map(effect => effect.key);
+  }
   copy.activeEnemyIds = preview.expandEnemiesForBattle(selected).map((enemy) => enemy.id);
   battle.roundLimit = getBattleRoundLimit(copy.activeEnemyIds.length);
+  const reviewTargets = options.details ? getReviewTargets(copy.enemies, copy.activeEnemyIds,
+    battle.hiddenLayer ? enemyIds : copy.activeEnemyIds) : [];
   const startHp = copy.player.hp;
   const startShield = preview.getBattleStats().shield;
   const startFilm = preview.getFilmCount();
@@ -13697,10 +14206,11 @@ function forecastBattle(enemyIds, options = {}) {
     }
   }
   return { estimates, summary: {
-    result, retry, startHp, hp: copy.player.hp, startShield, shield: copy.player.shield,
+    result, retry, startHp, hp: copy.player.hp, startShield, shield: copy.player.shield, activeEffects,
     film: normalizeFilmAmount(preview.getFilmCount() - startFilm), kills: counted,
     reflectKill, healed: copy.battleSpecial.formHeal, evolved: preview.getHeroFormLevel() > startLevel,
-    details: battle.details,
+    details: battle.details, turns: battle.turns, defeatedIds: battle.defeatedIds,
+    targets: reviewTargets,
   } };
 }
 
@@ -13748,7 +14258,7 @@ function formatHpLossEstimate(loss, actualStartHp) {
   const value = Math.trunc(loss);
   const text = value < 0 ? `生命 +${-value}` : value === 0 ? "无伤" : `生命 -${value}`;
   return {
-    text,
+    text, delta: value === 0 ? 0 : -value,
     state: value >= actualStartHp ? "danger" : "safe",
   };
 }
@@ -13927,33 +14437,15 @@ function renderHeroFormBattleBadge(card, form = getHeroForm()) {
   });
 }
 
+let pendingDismantle = "";
 let recentEquipment = null;
 let lastImpact = "";
+let lastAttacker = null;
 
-function captureEquipmentMatchup() {
-  if (isIntroFloor() || isPlayerDefeated() || state.gameClear || state.currentBattle || state.bossReward) return null;
-  const targets = isHiddenLayerActive() ? getAliveCombatEnemies() : getSelectedEnemies().filter((e) => !isNonCombatEnemy(e));
-  if (!targets.length) targets.push(...getAliveCombatEnemies().slice(0, 1));
-  if (!targets.length) return null;
-  const ids = targets.map((enemy) => enemy.id);
-  const label = ids.length > 1 ? `迎战 ${ids.length} 只` : `单挑${targets[0].name}`;
-  return { ids, label, before: forecastBattle(ids).summary };
-}
-
-function revealEquipment(matchup) {
+function revealEquipment() {
   const item = getSelectedInventoryItem();
-  recentEquipment = null;
-  if (!item || !matchup?.before) return;
-  const after = forecastBattle(matchup.ids).summary;
-  if (!after) return;
-  const outcome = (value) => value.result === "defeat" ? "倒下" : value.result === "victory" ? `${value.hp} 血` : "超时";
-  const beforeText = outcome(matchup.before);
-  const afterText = outcome(after);
-  recentEquipment = {
-    id: item.id, encounter: state.encounterId, label: matchup.label,
-    before: beforeText, after: afterText,
-    gain: after.hp - matchup.before.hp,
-  };
+  if (!item) return;
+  recentEquipment = item;
   // 入格只播一次。重复 render 和后续战斗不再播放，也不占用存档。
   requestAnimationFrame(() => {
     if (recentEquipment?.id !== item.id || getSelectedInventoryItem()?.id !== item.id || state.infoMode !== "item") return;
@@ -13970,14 +14462,77 @@ function revealEquipment(matchup) {
   });
 }
 
-function renderEquipmentImpact(item) {
-  const record = recentEquipment;
-  if (!record || item.id !== record.id || state.encounterId !== record.encounter || state.currentBattle || state.gameClear) return;
-  const changed = record.before !== record.after;
-  const note = changed ? `${record.before} → ${record.after}` : record.after;
-  els.gearImpact.hidden = false;
-  els.gearImpact.dataset.trend = !changed ? "flat" : record.gain > 0 ? "up" : "down";
-  els.gearImpact.innerHTML = `<span>${escapeHtml(record.label)} · 战后预估</span><b>${escapeHtml(note)}</b>`;
+// 两份预估均使用实战引擎。只在副本上试拆，返还的补给也会影响财迷形态的属性。
+function getEquipmentComparison(kept) {
+  if (isEquipmentLocked() || hasPendingPhoto() || !getSelectedInventoryItem()) return null;
+  if (isHiddenLayerActive() && !hasSelectedAllHiddenLayerCards()) return null;
+  const ids = getSelectedEnemies().filter(enemy => enemy.hp > 0 && !isNonCombatEnemy(enemy)).map(enemy => enemy.id);
+  if (!ids.length) return null;
+  const keep = kept === undefined ? forecastBattle(ids).summary : kept;
+  const remove = forecastBattle(ids, { dismantleSlot: getSelectedSlotIndex() }).summary;
+  return keep && remove ? { keep, remove, ids } : null;
+}
+
+function dismantleRiskKey(comparison) {
+  if (comparison?.keep.result !== "victory" || comparison.remove.result !== "defeat") return "";
+  return JSON.stringify([state.encounterId, getSelectedSlotIndex(), getSelectedInventoryItem()?.id,
+    comparison.ids, comparison.keep.hp, comparison.remove.hp, state.player.hp, state.player.formId, getFilmCount()]);
+}
+
+function confirmDismantle() {
+  const key = dismantleRiskKey(getEquipmentComparison());
+  const proceed = key && key === pendingDismantle && state.infoMode === "item";
+  pendingDismantle = "";
+  if (proceed) dismantleSelectedItem();
+  else renderEquipmentDetail();
+}
+
+function renderEquipmentImpact(item, kept) {
+  const row = els.gearImpact;
+  if (isEquipmentLocked() || hasPendingPhoto()) return;
+  const comparison = getEquipmentComparison(kept);
+  const key = dismantleRiskKey(comparison);
+  if (!key || pendingDismantle !== key) pendingDismantle = "";
+  row.replaceChildren();
+  row.hidden = false;
+  if (!comparison) {
+    row.textContent = "选好怪物后查看战后预估";
+    return;
+  }
+  const { keep, remove, ids } = comparison;
+  const result = value => value.result === "defeat" ? "会倒下" : value.result === "victory" ? `${value.hp} 血`
+    : value.result === "stalemate" ? "僵持" : "超时";
+  const label = `迎战 ${ids.length} 只`;
+  const duo = document.createElement("span");
+  duo.className = "duo";
+  if (pendingDismantle) {
+    const price = getDismantleFilmReturn(item);
+    const lost = getEquippedPhotoEffectInstances().filter(effect =>
+      effect.item.id === item.id && !remove.activeEffects.includes(effect.key)
+    ).map(effect => `「${effect.effect.label}」`);
+    els.analyzePhotoBtn.hidden = true;
+    els.savePhotoBtn.hidden = true;
+    els.confirmDismantleBtn.hidden = false;
+    els.discardItemBtn.classList.remove("danger-button");
+    els.discardItemBtn.textContent = "保留";
+    els.discardItemBtn.setAttribute("aria-label", "保留装备");
+    els.equipmentDetail.dataset.confirm = "dismantle";
+    els.equipmentDetailDesc.replaceChildren();
+    addUiText(els.equipmentDetailDesc, "strong", "risk-line", lost.length ? `分解后失去${lost.join("、")}` : "分解后预计会倒下");
+    addUiText(els.equipmentDetailDesc, "span", "refund-line",
+      `${getResourceName()} ${formatFilmCount()} → ${formatFilmAmount(getFilmCount() + price)}`);
+    addUiText(row, "span", "", `${label} · 分解后预估`);
+    addUiText(row, "b", "bad", `${result(keep)} → ${result(remove)}`);
+    return;
+  }
+  addUiText(row, "span", "", `${label} · 战后`);
+  const part = (name, value, better) => {
+    const span = addUiText(duo, "span", "one", name);
+    addUiText(span, "b", value.result === "defeat" ? "bad" : better ? "keep" : "", result(value));
+  };
+  part("保留", keep, keep.result === "victory" && (remove.result !== "victory" || keep.hp >= remove.hp));
+  part("分解", remove, remove.result === "victory" && (keep.result !== "victory" || remove.hp > keep.hp));
+  row.append(duo);
 }
 
 function describeForecast(summary) {
@@ -13995,12 +14550,14 @@ function describeForecast(summary) {
 
 function renderBattleReadout(summary) {
   const bar = els.battleReadout;
+  bar.classList.remove("color-readout");
   bar.hidden = isIntroFloor() || Boolean(state.bossReward) || isPlayerDefeated() || state.gameClear;
   if (bar.hidden) return;
   bar.disabled = !summary;
   bar.dataset.tone = "idle";
   if (state.currentBattle || state.pendingFloorAdvance) {
     bar.dataset.tone = "live";
+    if (renderLiveAttacker()) return;
     bar.textContent = state.currentBattle && !state.autoBattleTimer
       ? `已暂停 · 下一步是第 ${state.battleClock?.round || 1} 回合`
       : lastImpact || "战斗中…";
@@ -14022,33 +14579,12 @@ function renderBattleReadout(summary) {
 function showBattleForecast() {
   if (els.battleReadout.disabled || state.currentBattle || !canStartSelectedBattle()) return;
   const { summary } = forecastBattle(state.selectedEnemyIds, { details: true });
-  if (!summary) return;
-  const overview = [
-    describeForecast(summary),
-    `生命 ${summary.startHp} → ${summary.hp}`, `护盾 ${summary.startShield} → ${summary.shield}`,
-  ];
-  if (summary.evolved && summary.reflectKill) overview.push("形态进化");
-  if (summary.healed) overview.push(`击杀回血 +${summary.healed}`);
-  if (!summary.retry && summary.result !== "defeat") overview.push(`${getResourceName()} +${formatFilmAmount(summary.film)}`);
-  els.forecastOverview.replaceChildren(...overview.map((value) => {
-    const part = document.createElement("span");
-    part.textContent = value;
-    return part;
-  }));
-  els.forecastSteps.replaceChildren(...summary.details.map((text) => {
-    const li = document.createElement("li");
-    li.textContent = modeText(text);
-    if (!/^第\d+回合/.test(text)) li.className = "forecast-event";
-    return li;
-  }));
-  els.forecastDialog.showModal();
-  els.forecastSteps.scrollTop = 0;
+  if (summary) showBattleReview(summary, false, els.battleReadout);
 }
 
 function renderEquipmentGrid() {
   ensureInventorySlots();
   const selectedSlotIndex = getSelectedSlotIndex();
-
   els.equipmentGrid.innerHTML = "";
   for (let i = 0; i < equipmentVisibleSlots; i += 1) {
     const item = state.inventory[i];
@@ -14108,7 +14644,110 @@ function renderEquipmentGrid() {
   }
 }
 
-function renderEquipmentDetail() {
+function renderPendingAppraisal(locked, analyzing) {
+  const mode = getPendingSourceMode();
+  const label = getPendingImageLabel(mode);
+  const drawing = mode === "drawing";
+  const cropped = Boolean(!drawing && state.pendingCropRect);
+  const kind = getAppraisalSubject(mode, cropped);
+  const config = getConfigFromInputs();
+  const missing = getMissingConfigFields(config);
+  const hint = getPhotoApiConfigHint();
+  const error = state.lootError;
+  const settings = Boolean(hint || needsAppraisalSettings(error));
+  const desc = els.equipmentDetailDesc;
+  const line = (text, style = "") => addUiText(desc, "span", style, text);
+  const retry = error && !/已取消/.test(error);
+  const action = settings ? "去设置" : retry ? "重试" : "鉴定";
+  const slot = state.pendingPhotoSlotIndex + 1;
+  els.equipmentDetail.dataset.view = "pending";
+  els.equipmentDetail.classList.toggle("is-error", Boolean(retry));
+  els.equipmentDetailName.textContent = cropped ? "已圈定主体" : `待鉴定${label}`;
+  els.equipmentDetailStats.replaceChildren();
+  els.equipmentDetailStats.hidden = true;
+  desc.replaceChildren();
+  desc.classList.add("pending-copy");
+  if (analyzing) {
+    els.loadingState.hidden = true;
+    line(state.analysisRequest.comparing || `鉴定台正在辨认${label}。`);
+    line("取消会保留原图，不扣补给。");
+  } else if (state.cropMode) {
+    line("拖动选区，拉角缩放，确认后再鉴定。");
+  } else if (retry) {
+    line(formatLootErrorMessage(error, mode), "try-msg");
+    if (/没有明确主体|无法识别主体|场景|线团|换个主体|换个物品/.test(error)) {
+      line(drawing ? "点「继续画」补全轮廓。" : "请重新圈定物品。");
+    }
+    line(`${kind}已保留，未扣${getResourceName(mode)}。`, "try-state");
+  } else if (error && /已取消/.test(error)) {
+    line("已取消鉴定。");
+    line(`${kind}已保留，未扣补给。`, "try-state");
+  } else if (hint) {
+    line(missing.length ? `还需填写 ${missing.join("、")}。` : hint, "pending-extra");
+    line(`${label}留在第 ${slot} 格，可先战斗。`);
+  } else if (!hasEnoughFilmAmount(1)) {
+    line(`还差 ${formatFilmAmount(1 - getFilmCount())} ${getResourceName()}，可先战斗。`);
+  } else {
+    const local = isLocalAppraisal(config);
+    const origin = apiOrigin(config.baseUrl);
+    if (config.presetId === "custom" && !local) {
+      line(`${kind}将发给自定义服务`);
+      const host = line(origin ? new URL(origin).host : "请检查接口地址", "pending-host");
+      host.tabIndex = 0;
+      host.title = host.textContent;
+    } else {
+      addUiText(line(local ? `${kind}交给` : `${kind}将发给 `), "b", "", local ? "本机模型" : "DeepSeek");
+    }
+    line(local ? "相似图在本机查重。" : "发送旧图查重前会先询问。", "pending-extra");
+    line("可先战斗，点「待鉴定」回来。", "pending-muted");
+  }
+  if (!analyzing && !state.cropMode) {
+    if (state.playMode !== mode) line(`${getInputActionName()}前请先鉴定或放弃${label}。`, "pending-muted");
+    line("刷新或重开会丢图。", "pending-muted");
+  }
+  els.equipmentActions.hidden = false;
+  if (!analyzing) {
+    const editLabel = drawing ? "继续画" : state.cropMode ? "确认" : cropped ? "重圈" : "圈定主体";
+    els.photoActionBtn.hidden = false;
+    els.photoActionBtn.disabled = locked;
+    els.photoActionBtn.textContent = editLabel;
+    els.photoActionBtn.setAttribute("aria-label", editLabel);
+    if (cropped) {
+      els.savePhotoBtn.hidden = false;
+      els.savePhotoBtn.disabled = locked;
+      els.savePhotoBtn.textContent = "用全图";
+      els.savePhotoBtn.setAttribute("aria-label", "清除选区，使用全图");
+    } else {
+      els.discardItemBtn.hidden = false;
+      els.discardItemBtn.disabled = locked;
+      els.discardItemBtn.classList.remove("danger-button");
+      els.discardItemBtn.textContent = `放弃${label}`;
+      els.discardItemBtn.setAttribute("aria-label", `放弃待鉴定${label}`);
+    }
+  }
+  const main = els.analyzePhotoBtn;
+  main.hidden = false;
+  main.textContent = analyzing ? "取消鉴定" : action;
+  main.setAttribute("aria-label", analyzing ? "取消鉴定" : settings ? "去设置鉴定台" : `${action}${label}`);
+  if (settings && !analyzing) main.dataset.action = "settings";
+  main.classList.toggle("is-cancel", analyzing);
+  const busy = els.loadingState.dataset.notice === "false" && els.loadingState.textContent;
+  main.disabled = !analyzing && (state.cropMode || locked || busy || (!settings && !hasEnoughFilmAmount(1)));
+  els.pendingPhotoPreview.hidden = false;
+  els.pendingPhotoImage.src = state.lastPhoto;
+  els.pendingPhotoImage.alt = `待鉴定${label}`;
+  els.pendingPhotoPreview.setAttribute("aria-label", `查看待鉴定${label}`);
+  els.pendingPhotoPreview.classList.toggle("is-crop-mode", state.cropMode);
+  els.pendingPhotoPreview.classList.toggle("has-crop", cropped);
+  renderPendingCropOverlay();
+}
+
+function renderEquipmentDetail(kept) {
+  updateEndingAction();
+  els.confirmDismantleBtn.hidden = true;
+  els.equipmentGrid.querySelectorAll(".ref-slot").forEach(mark => mark.remove());
+  delete els.equipmentDetail.dataset.confirm;
+  if (state.infoMode !== "item" || isEquipmentLocked() || !getSelectedInventoryItem()) pendingDismantle = "";
   ensureInventorySlots();
   const selected = getSelectedInventoryItem();
   const locked = isEquipmentLocked();
@@ -14130,6 +14769,8 @@ function renderEquipmentDetail() {
   els.photoActionBtn.setAttribute("aria-label", getInputActionName());
   els.analyzePhotoBtn.hidden = true;
   els.analyzePhotoBtn.disabled = true;
+  delete els.analyzePhotoBtn.dataset.action;
+  els.analyzePhotoBtn.classList.remove("short-on");
   els.analyzePhotoBtn.textContent = "鉴定";
   els.analyzePhotoBtn.classList.remove("is-cancel");
   els.analyzePhotoBtn.onclick = null;
@@ -14141,6 +14782,7 @@ function renderEquipmentDetail() {
   els.discardItemBtn.hidden = true;
   els.battleLog.hidden = true;
   els.equipmentDetailDesc.hidden = false;
+  els.equipmentDetailDesc.classList.remove("pending-copy");
   els.filmCountBadge.hidden = true;
   els.pendingPhotoPreview.hidden = true;
   els.pendingPhotoPreview.classList.remove("is-crop-mode", "has-crop");
@@ -14190,68 +14832,7 @@ function renderEquipmentDetail() {
   }
 
   if (state.lastPhoto && showingItem && !selected && !state.gameClear && !isPlayerDefeated()) {
-    els.equipmentDetail.dataset.view = "pending";
-    if (state.lootError) els.equipmentDetail.classList.add("is-error");
-    const apiHint = getPhotoApiConfigHint();
-    const pendingSourceMode = getPendingSourceMode();
-    const pendingLabel = getPendingImageLabel(pendingSourceMode);
-    const isPendingDrawing = pendingSourceMode === "drawing";
-    const pendingPhotoCopy = analyzing
-      ? `鉴定台正在辨认${pendingLabel}。取消会保留原图，不扣补给。`
-      : state.cropMode && !isPendingDrawing
-      ? "在照片上拖出物品范围，确认后再鉴定。"
-      : state.lootError
-      ? `${formatLootErrorMessage(state.lootError, pendingSourceMode)}\n未扣补给，可重试。`
-      : state.pendingCropRect && !isPendingDrawing
-      ? apiHint || "只把圈定的部分交给鉴定台。"
-      : apiHint
-      ? apiHint
-      : state.filmRolls >= 1
-        ? isPendingDrawing
-          ? "点「鉴定」生成装备，或点「重画」重新画。"
-          : "照片里有多个物品时，可以先圈定主体。"
-        : "补给不足，先击败怪物攒到 1.0。";
-    els.equipmentDetailName.textContent = state.pendingCropRect && !isPendingDrawing ? "已圈定主体" : `待鉴定${pendingLabel}`;
-    els.equipmentDetailStats.innerHTML = "";
-    els.equipmentDetailStats.hidden = true;
-    const pendingHint = pendingSourceMode !== state.playMode
-      ? `可先战斗。${getInputActionName()}前请先鉴定或放弃${pendingLabel}。`
-      : "可先战斗，点「待鉴定」回来。";
-    els.equipmentDetailDesc.textContent = analyzing || state.cropMode
-      ? pendingPhotoCopy
-      : `${pendingPhotoCopy}\n${pendingHint}刷新或重开会丢图。`;
-    els.equipmentActions.hidden = false;
-    if (!analyzing) {
-      els.photoActionBtn.hidden = false;
-      els.photoActionBtn.disabled = false;
-      els.photoActionBtn.textContent = isPendingDrawing ? "重画" : state.cropMode ? "确认" : "圈定主体";
-      els.photoActionBtn.setAttribute("aria-label", isPendingDrawing ? "重新打开画布" : state.cropMode ? "确认主体范围" : "圈定照片主体");
-    }
-    els.analyzePhotoBtn.hidden = false;
-    els.analyzePhotoBtn.textContent = analyzing ? "取消鉴定" : "鉴定";
-    els.analyzePhotoBtn.setAttribute("aria-label", analyzing ? "取消鉴定" : `鉴定${pendingLabel}`);
-    els.analyzePhotoBtn.classList.toggle("is-cancel", analyzing);
-    els.analyzePhotoBtn.disabled = analyzing ? false : state.cropMode || locked || (els.loadingState.dataset.notice === "false" && Boolean(els.loadingState.textContent)) || state.filmRolls < 1;
-    if (!analyzing && !isPendingDrawing && (state.cropMode || state.pendingCropRect)) {
-      els.savePhotoBtn.hidden = false;
-      els.savePhotoBtn.disabled = false;
-      els.savePhotoBtn.textContent = "重置";
-      els.savePhotoBtn.setAttribute("aria-label", "重置主体范围");
-    }
-    if (!analyzing) {
-      els.discardItemBtn.hidden = false;
-      els.discardItemBtn.disabled = false;
-      els.discardItemBtn.classList.remove("danger-button");
-      els.discardItemBtn.textContent = !isPendingDrawing && (state.cropMode || state.pendingCropRect) ? "取消" : `放弃${pendingLabel}`;
-      els.discardItemBtn.setAttribute("aria-label", !isPendingDrawing && (state.cropMode || state.pendingCropRect) ? "取消主体范围" : `放弃待鉴定${pendingLabel}`);
-    }
-    els.pendingPhotoPreview.hidden = false;
-    els.pendingPhotoImage.src = state.lastPhoto;
-    els.pendingPhotoImage.alt = `待鉴定${pendingLabel}`;
-    els.pendingPhotoPreview.setAttribute("aria-label", `查看待鉴定${pendingLabel}`);
-    els.pendingPhotoPreview.classList.toggle("is-crop-mode", state.cropMode);
-    els.pendingPhotoPreview.classList.toggle("has-crop", Boolean(state.pendingCropRect));
-    renderPendingCropOverlay();
+    renderPendingAppraisal(locked, analyzing);
     return;
   }
 
@@ -14298,6 +14879,17 @@ function renderEquipmentDetail() {
             ? "画一件新装备，画好再鉴定。"
             : "拍件身边的小东西，看看它能变成什么。"
         : `${getResourceName()}不足，先击败怪物攒到新的${getInputActionName()}机会。`;
+    if (!locked && modeNotice) {
+      els.equipmentDetailDesc.replaceChildren();
+      addUiText(els.equipmentDetailDesc, "span", "shared", modeNotice);
+      addUiText(els.equipmentDetailDesc, "span", "", "补给共用，切换不消耗。");
+    } else if (!locked && apiHint && state.filmRolls >= 1) {
+      const desc = els.equipmentDetailDesc;
+      desc.replaceChildren("先设置鉴定台，或直接", document.createElement("br"));
+      const wish = addUiText(desc, "button", "try-wish", "切到祈愿勇者 ›");
+      wish.type = "button";
+      wish.addEventListener("click", () => switchHeroMode("random"));
+    }
     els.filmCountBadge.hidden = state.gameClear;
     els.equipmentActions.hidden = state.gameClear;
     els.photoActionBtn.hidden = state.gameClear;
@@ -14312,10 +14904,13 @@ function renderEquipmentDetail() {
   els.equipmentDetail.dataset.view = "item";
   const quality = getItemVisibleQuality(selected);
   setEquipmentDetailQuality(quality);
-  renderEquipmentImpact(selected);
   els.equipmentDetailName.textContent = formatBalancedItemDisplayName(selected);
   els.equipmentDetailName.dataset.quality = quality.label;
   els.equipmentDetailStats.innerHTML = renderItemDetailPills(selected);
+  for (const ref of els.equipmentDetailStats.querySelectorAll(".ref-effect i")) {
+    const source = els.equipmentGrid.children[Number(ref.textContent) - 1];
+    if (source && !source.querySelector(".ref-slot")) addUiText(source, "span", "ref-slot", ref.textContent);
+  }
   els.equipmentDetailStats.hidden = false;
   els.equipmentDetailDesc.textContent = renderItemDescription(selected);
   const selectedImage = selected.fullImage || selected.image || "";
@@ -14339,22 +14934,34 @@ function renderEquipmentDetail() {
     const canReappraise = Boolean(getReappraisalImage(selected));
     const reappraisalCost = getReappraisalFilmCost(selected);
     const canPayReappraisal = hasEnoughFilmAmount(reappraisalCost);
+    const verb = selected.sourceMode === "random" ? "重抽" : "重鉴定";
+    const setup = !reappraising && selected.sourceMode !== "random" && canPayReappraisal &&
+      (getPhotoApiConfigHint(selected.sourceMode || "photo") || needsAppraisalSettings(state.lootError));
+    if (setup) els.analyzePhotoBtn.dataset.action = "settings";
+    if (canReappraise && !canPayReappraisal && !locked) {
+      const diff = formatFilmAmount(reappraisalCost - getFilmCount());
+      addUiText(els.equipmentDetailDesc, "span", "supply-gap", `还差 ${diff} ${getResourceName()}`);
+      els.analyzePhotoBtn.classList.add("short-on");
+    }
     els.analyzePhotoBtn.hidden = !canReappraise;
     els.analyzePhotoBtn.disabled = reappraising ? false : locked || !canReappraise || !canPayReappraisal || (els.loadingState.dataset.notice === "false" && Boolean(els.loadingState.textContent));
-    els.analyzePhotoBtn.textContent = reappraising ? "取消重鉴定" : `重鉴定 −${formatFilmAmount(reappraisalCost)}`;
+    els.analyzePhotoBtn.textContent = reappraising ? "取消重鉴定" : setup ? "去设置" : `${verb} −${formatFilmAmount(reappraisalCost)}`;
     els.analyzePhotoBtn.classList.toggle("is-cancel", reappraising);
-    els.analyzePhotoBtn.setAttribute("aria-label", reappraising ? "取消重鉴定" : `重鉴定${formatItemDisplayName(selected)}，消耗${formatFilmAmount(reappraisalCost)}${getResourceName()}`);
+    els.analyzePhotoBtn.setAttribute("aria-label", reappraising ? "取消重鉴定" : setup ? "去设置鉴定台" : `${verb}${formatItemDisplayName(selected)}，消耗${formatFilmAmount(reappraisalCost)}${getResourceName()}`);
   }
   els.savePhotoBtn.hidden = false;
   els.savePhotoBtn.disabled = (locked && !finished) || !(selected.fullImage || selected.image);
-  els.savePhotoBtn.textContent = "保存";
-  els.savePhotoBtn.setAttribute("aria-label", `保存${getHeroMode(selected.sourceMode || "photo").equipment}`);
+  els.savePhotoBtn.textContent = "存图";
+  els.savePhotoBtn.setAttribute("aria-label", `保存${getHeroMode(selected.sourceMode || "photo").equipment}图片`);
   els.discardItemBtn.hidden = finished;
   els.discardItemBtn.disabled = locked;
   els.discardItemBtn.classList.add("danger-button");
   const refund = getDismantleFilmReturn(selected);
   els.discardItemBtn.textContent = `分解 +${formatFilmAmount(refund)}`;
   els.discardItemBtn.setAttribute("aria-label", `分解${formatItemDisplayName(selected)}，返还${formatFilmAmount(refund)}${getResourceName()}`);
+  renderEquipmentImpact(selected, kept);
+  if (state.lootError && !pendingDismantle) els.gearImpact.hidden = true;
+  if (pendingDismantle) els.itemError.hidden = true;
 }
 
 function clearEquipmentDetailQuality() {
@@ -14424,7 +15031,7 @@ function renderCareerSummaryPanel() {
   els.analyzePhotoBtn.hidden = false;
   els.analyzePhotoBtn.disabled = Boolean(state.careerSummaryRequest);
   els.analyzePhotoBtn.textContent = "保存图片";
-  els.analyzePhotoBtn.setAttribute("aria-label", "保存塔史分享图片");
+  els.analyzePhotoBtn.setAttribute("aria-label", "预览与保存塔史分享图片");
   els.discardItemBtn.hidden = true;
   els.battleLog.hidden = true;
   els.filmCountBadge.hidden = true;
@@ -14574,25 +15181,55 @@ function showFormProfile(form = getHeroForm()) {
 
 function bindFormPicker() {
   const grid = els.formGrid;
+  let pointerType = "";
+  grid.addEventListener("pointerdown", event => { pointerType = event.pointerType; });
   const formOf = target => heroFormMap.get(target.closest("[data-form-id]")?.dataset.formId);
   const preview = event => {
     const form = formOf(event.target);
+    if (els.formHint.classList.contains("preview-choice")) return;
     if (form && form.id !== els.formShowcase.dataset.tone) showFormProfile(form);
   };
   grid.addEventListener("click", event => {
     const form = formOf(event.target);
-    if (form) setHeroForm(form.id);
+    if (!form) return;
+    // WebKit 会把触摸合成 mouse click，优先采用同次 pointerdown 的真实输入类型。
+    const touch = event.detail > 0 && (pointerType || event.pointerType || (isMobileLikeBrowser() ? "touch" : "mouse")) !== "mouse";
+    pointerType = "";
+    if (!touch) {
+      setHeroForm(form.id);
+      return;
+    }
+    if (form.id === state.player.formId) {
+      renderHeroForms({ force: true });
+      return;
+    }
+    if (isEquipmentLocked()) return;
+    const stats = getPlayerStatsForForm(form);
+    const targetHp = Math.min(stats.maxHp, state.player.hp + stats.maxHp - getPlayerStats().maxHp);
+    if (targetHp <= 0) return;
+    showFormProfile(form);
+    for (const card of grid.children) card.classList.toggle("is-preview", card.dataset.formId === form.id);
+    els.formHint.classList.add("preview-choice");
+    els.formHint.classList.remove("is-warning");
+    els.formHint.innerHTML = `<span>${pixelArt.icon("heart")}生命 ${state.player.hp} → ${targetHp}</span>`;
+    const confirm = addUiText(els.formHint, "button", "", `切换为${form.label}`);
+    confirm.type = "button";
+    confirm.addEventListener("click", () => {
+      setHeroForm(form.id);
+      grid.querySelector(".is-active")?.focus({ preventScroll: true });
+    });
   });
   grid.addEventListener("pointerover", event => {
     if (event.pointerType === "mouse") preview(event);
   });
   grid.addEventListener("pointerleave", () => {
+    if (els.formHint.classList.contains("preview-choice")) return;
     const focused = document.activeElement;
     showFormProfile(grid.contains(focused) && focused.matches(":focus-visible") ? formOf(focused) : getHeroForm());
   });
   grid.addEventListener("focusin", preview);
   grid.addEventListener("focusout", event => {
-    if (!grid.contains(event.relatedTarget)) showFormProfile();
+    if (!grid.contains(event.relatedTarget) && !els.formHint.classList.contains("preview-choice")) showFormProfile();
   });
   grid.addEventListener("keydown", event => {
     const step = { ArrowLeft:-1, ArrowRight:1, ArrowUp:-3, ArrowDown:3 }[event.key];
@@ -14617,6 +15254,7 @@ function renderHeroForms(options = {}) {
   const hp = state.player.hp;
   els.formCount.innerHTML = `${pixelArt.icon("crown")}已进化 <b>${getUnlockedSuperFormCount()} / ${heroForms.length}</b>`;
   const hint = els.formHint;
+  hint.classList.remove("preview-choice");
   hint.classList.toggle("is-warning", !locked && loss > 0 && hp <= loss);
   const message = state.gameClear || isPlayerDefeated() ? "冒险已结束，可以回看各形态的成长。"
     : isIntroFloor() ? "进塔后，点选形态就能切换。"
@@ -14816,26 +15454,24 @@ function isItemDescriptionConsistent(item, description) {
 }
 
 function renderSpecialEffectPills(item) {
-  return getVisibleItemSpecialInstances(item)
-    .map(({ effect, state: data }) => `<span class="effect-pill">${escapeHtml(formatSpecialEffectText(effect, data))}</span>`)
-    .join("");
+  return getVisibleItemSpecialInstances(item).map(({ effect, state: data, source }) => {
+    if (!source) return `<span class="effect-pill">${escapeHtml(formatSpecialEffectText(effect, data))}</span>`;
+    const slot = String(source.slotIndex + 1).padStart(2, "0");
+    const detail = formatSpecialEffectText(effect, { ...data, inactive: false });
+    const tooltip = `${detail}。同名词条不叠加，当前由第 ${slot} 格「${formatItemDisplayName(source.item)}」提供。`;
+    return `<span class="effect-pill ref-effect" title="${escapeHtml(tooltip)}" aria-label="${escapeHtml(tooltip)}">${escapeHtml(detail)}<b><i>${slot}</i>生效</b></span>`;
+  }).join("");
 }
 
 function getVisibleItemSpecialInstances(item) {
   const instances = getItemSpecialInstances(item);
   if (!instances.length) return [];
-  let activeKeys = null;
-  if (item?.id) {
-    activeKeys = new Set(getEquippedPhotoEffectInstances()
-      .filter((instance) => instance.item?.id === item.id)
-      .map((instance) => instance.key));
-  }
-  // 显示这件装备拥有的所有词条：已激活的正常显示，未激活（被同名词条择优顶替等）的标注出来，
-  // 不再整条隐藏，避免出现“史诗装备却只见单一属性、看不到词条”的困惑。
-  return instances.map((instance) => ({
-    ...instance,
-    state: { ...instance.state, inactive: activeKeys ? !activeKeys.has(instance.key) : false },
-  }));
+  const active = new Map(getEquippedPhotoEffectInstances().map(instance => [instance.key, instance]));
+  return instances.map(instance => {
+    const owner = active.get(instance.key);
+    const inactive = Boolean(item?.id && owner?.item.id !== item.id);
+    return { ...instance, source: inactive ? owner : null, state: { ...instance.state, inactive } };
+  });
 }
 
 function formatSpecialEffectText(effect, data = {}) {
@@ -14907,18 +15543,10 @@ function renderBattleEntry(entry, markText, canToggle) {
     markClass: "",
     text: entry.summary,
     preserveName: entry.type === "event" && entry.eventType === "item",
-    className: `${canToggle ? "is-summary" : ""}${entry.expanded ? " is-expanded" : ""}`,
+    className: canToggle ? "is-summary" : "",
   });
 
-  if (canToggle) {
-    const button = document.createElement("button");
-    button.className = "battle-report-toggle";
-    button.type = "button";
-    button.textContent = modeText(entry.summary);
-    button.setAttribute("aria-expanded", String(Boolean(entry.expanded)));
-    button.addEventListener("click", () => toggleBattleReport(entry.id));
-    li.lastChild.replaceWith(button);
-  }
+  if (canToggle) makeReportLink(entry, li);
 
   if (entry.type === "current" && isBattle) {
     const details = entry.details?.length ? [...entry.details].reverse() : [];
@@ -14935,18 +15563,6 @@ function renderBattleEntry(entry, markText, canToggle) {
   }
 
   els.battleLog.append(li);
-
-  if (entry.expanded && isBattle) {
-    const details = entry.details?.length ? entry.details : ["暂无详细回合。"];
-    for (const detail of details) {
-      els.battleLog.append(createBattleListItem({
-        mark: "·",
-        markClass: "detail",
-        text: detail,
-        className: "is-detail",
-      }));
-    }
-  }
 }
 
 function createBattleListItem({ mark, markClass = "", text, className = "", preserveName = false }) {
@@ -14964,14 +15580,6 @@ function createBattleListItem({ mark, markClass = "", text, className = "", pres
     li.append(textEl);
   }
   return li;
-}
-
-function toggleBattleReport(id) {
-  const report = state.battleReports.find((entry) => entry.id === id);
-  if (!report || report.type === "event") return;
-  report.expanded = !report.expanded;
-  saveGame();
-  render();
 }
 
 function renderGameTextOnly(enemyDamageEstimates = null) {
@@ -15512,6 +16120,42 @@ function normalizeBattleClock(clock) {
   };
 }
 
+// 单场已有回合上限，连击、击杀和回复会额外占行。续战、战报和撤退快照都保留原有明细。
+function normalizeBattleDetails(details) {
+  return Array.isArray(details) ? details.filter((line) => typeof line === "string") : [];
+}
+
+function getReviewTargets(enemies, ids, selection = ids) {
+  return ids.map(id => {
+    const enemy = enemies.find(entry => entry.id === id);
+    return { id, name: enemy?.name || "怪物", order: selection.indexOf(id) + 1 };
+  });
+}
+
+// 旧档只有原始文字，不反推当时的血量。损坏的边界也回落到原始明细。
+function normalizeReviewFields(record) {
+  let last = 0;
+  const valid = Array.isArray(record.turns) && record.turns.length > 0 && record.turns.every(row => {
+    if (!Array.isArray(row) || row.length !== 5 || !row.every(Number.isFinite) ||
+        !Number.isInteger(row[0]) || row[0] < last || row[0] > (record.details?.length || 0)) return false;
+    last = row[0];
+    return true;
+  });
+  const targets = Array.isArray(record.targets) ? record.targets.filter(target =>
+    typeof target?.id === "string" && typeof target.name === "string" && Number.isInteger(target.order)
+  ) : [];
+  const survivors = Array.isArray(record.survivors) ? record.survivors.filter(enemy =>
+    typeof enemy?.name === "string" && Number.isFinite(enemy.hp) && enemy.hp > 0
+  ) : [];
+  return {
+    turns: valid ? record.turns : null,
+    targets,
+    survivors,
+    forecastHp: Number.isFinite(record.forecastHp) ? record.forecastHp : null,
+    forecastResult: typeof record.forecastResult === "string" ? record.forecastResult : "",
+  };
+}
+
 function normalizeCurrentBattle(battle) {
   if (!battle || typeof battle !== "object") return null;
   const activeIds = Array.isArray(state.activeEnemyIds) ? state.activeEnemyIds : [];
@@ -15530,7 +16174,8 @@ function normalizeCurrentBattle(battle) {
     damageEstimates: battle.damageEstimates && typeof battle.damageEstimates === "object" ? battle.damageEstimates : {},
     initialEnemyCount: clampInt(battle.initialEnemyCount || activeIds.length || 1, 1, 3),
     roundLimit: getBattleRoundLimit(battle.initialEnemyCount || activeIds.length || 1, Number.isFinite(battle.floor) ? battle.floor : state.floor),
-    details: Array.isArray(battle.details) ? battle.details.filter((item) => typeof item === "string").slice(-90) : [],
+    ...normalizeReviewFields(battle),
+    details: normalizeBattleDetails(battle.details),
     lootNames: Array.isArray(battle.lootNames) ? battle.lootNames.filter((item) => typeof item === "string") : [],
     defeatedIds: Array.isArray(battle.defeatedIds) ? battle.defeatedIds.filter((item) => typeof item === "string") : [],
     defeatedTypes: Array.isArray(battle.defeatedTypes) ? battle.defeatedTypes.filter((item) => typeof item === "string") : [],
@@ -15614,7 +16259,9 @@ function normalizeBattleReport(entry) {
     endHp: Number.isFinite(entry.endHp) ? entry.endHp : state.player.hp,
     endShield: Number.isFinite(entry.endShield) ? entry.endShield : state.player.shield,
     summary: typeof entry.summary === "string" ? entry.summary : makeBattleSummary(entry.result, entry, entry.hpDelta || 0),
-    details: Array.isArray(entry.details) ? entry.details.filter((item) => typeof item === "string").slice(-60) : [],
+    ...normalizeReviewFields(entry),
+    initialEnemyCount: clampInt(entry.initialEnemyCount || entry.targets?.length || 1, 1, 3),
+    details: normalizeBattleDetails(entry.details),
     expanded: Boolean(entry.expanded),
     createdAt: Number.isFinite(entry.createdAt) ? entry.createdAt : Date.now(),
     finishedAt: Number.isFinite(entry.finishedAt) ? entry.finishedAt : Date.now(),
