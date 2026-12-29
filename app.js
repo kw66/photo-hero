@@ -1576,6 +1576,10 @@ function toggleHeroMode() {
         state.infoMode = "item";
       }
     }
+  } else if (!isEquipmentLocked() && !isCareerSummaryOpen()) {
+    // 换模式不会覆盖待鉴定图。战报页切换时也要能看到原格和后续操作。
+    state.selectedSlotIndex = state.pendingPhotoSlotIndex;
+    state.infoMode = "item";
   }
   closeDrawingModal();
   saveConfig(false);
@@ -2708,15 +2712,18 @@ function openDrawingCanvasForSelectedSlot() {
   prepareDrawingCanvas();
   renderDrawingToolbar();
   els.drawingModal.hidden = false;
+  renderFloorActions();
   saveGame();
   renderGameTextOnly();
 }
 
 function closeDrawingModal() {
+  const wasOpen = state.drawing.open;
   state.drawing.open = false;
   state.drawing.drawing = false;
   state.drawing.lastPoint = null;
   if (els.drawingModal) els.drawingModal.hidden = true;
+  if (wasOpen) renderFloorActions();
 }
 
 function setDrawingTool(tool) {
@@ -2941,6 +2948,7 @@ function togglePendingCropMode() {
   state.cropDrag = null;
   state.viewerCropDrag = null;
   openImageViewer(state.lastPhoto, "圈定主体", null, { cropMode: true });
+  renderFloorActions();
   renderEquipmentDetail();
 }
 
@@ -2952,6 +2960,7 @@ function confirmPendingCrop() {
   state.viewerCropActive = false;
   state.viewerCropDrag = null;
   closeImageViewer();
+  renderFloorActions();
   renderEquipmentDetail();
   renderGameTextOnly();
 }
@@ -2967,6 +2976,7 @@ function cancelViewerCropMode() {
   state.cropDrag = null;
   state.viewerCropDrag = null;
   closeImageViewer();
+  renderFloorActions();
   renderEquipmentDetail();
   renderGameTextOnly();
 }
@@ -2979,6 +2989,7 @@ function resetPendingCrop() {
   state.viewerCropActive = false;
   state.viewerCropDrag = null;
   closeImageViewer();
+  renderFloorActions();
   renderEquipmentDetail();
   renderGameTextOnly();
 }
@@ -4699,7 +4710,7 @@ async function analyzePhoto() {
   }
 
   if (state.filmRolls < 1) {
-    const message = `${getResourceName()}还没攒到 1.0。选怪时看看牌上的掉落吧。`;
+    const message = "补给还没攒到 1.0。选怪时看看牌上的掉落吧。";
     showLootError(message);
     addLog(message);
     render();
@@ -4744,7 +4755,7 @@ async function analyzePhoto() {
   if (photoDuplicate) {
     const message = `这张图已生成「${formatItemDisplayName(photoDuplicate)}」。`;
     showLootError(`${message}请换个主体。`);
-    addLog(`${message} ${getResourceName()}未消耗。`);
+    addLog(`${message} 未扣补给。`);
     finishAnalysisRequest(request.id);
     render();
     return;
@@ -4783,14 +4794,14 @@ async function analyzePhoto() {
       throw new Error(`已有「${formatItemDisplayName(duplicate)}」，请换个物品。`);
     }
     if (!consumeFilm()) {
-      throw new Error(`${getResourceName()}不足，未生成装备。`);
+      throw new Error("补给不足，未生成装备。");
     }
     receiveItem(balancedItem, "鉴定完成。");
   } catch (error) {
     if (request.id !== state.analysisRequest?.id) return;
     const message = normalizeAnalyzeError(error);
     showRetryableAppraisalError(message);
-    addLog(`鉴定失败：${message}（${getResourceName()}未消耗）`);
+    addLog(`鉴定失败：${message}（未扣补给）`);
   } finally {
     if (request.id === state.analysisRequest?.id) {
       finishAppraisalTiming(timing);
@@ -4974,7 +4985,7 @@ function clearPendingPhoto(options = {}) {
   }
 }
 
-function abandonPendingPhoto(message = "已放弃待鉴定照片。") {
+function abandonPendingPhoto(message = `已放弃待鉴定${getPendingImageLabel()}。`) {
   if (!state.lastPhoto || isAnalyzingPhoto()) return false;
   clearPendingPhoto();
   state.lootError = "";
@@ -5013,7 +5024,7 @@ function cancelAnalyzePhoto() {
   finishAnalysisRequest(request.id);
   const message = wasReappraisal
     ? `已取消重鉴定，${getResourceName()}未消耗。`
-    : `已取消鉴定，${getResourceName()}未消耗。`;
+    : "已取消鉴定，未扣补给。";
   showRetryableAppraisalError(message);
   addLog(message);
   setBusy("");
@@ -7131,8 +7142,7 @@ function canFleeCurrentFloor() {
 function canBypassCurrentFloor() {
   if (state.gameClear || state.bossReward || isCareerSummaryOpen()) return false;
   if (isPlayerDefeated() || state.currentBattle || state.autoBattleTimer || state.battleStartTimer || state.pendingFloorAdvance) return false;
-  if (isAnalyzingPhoto()) return false;
-  if (hasBlockingPendingPhoto()) return false;
+  if (isImageInputBusy()) return false;
   if (isIntroFloor()) return false;
   if (isHiddenLayerActive()) return true;
   return !isBossFloor(state.floor);
@@ -7141,7 +7151,7 @@ function canBypassCurrentFloor() {
 function canRetreatCurrentBattle() {
   if (state.gameClear || state.bossReward || isCareerSummaryOpen()) return false;
   if (isPlayerDefeated() || !state.currentBattle) return false;
-  if (state.battleStartTimer || state.pendingFloorAdvance || hasBlockingPendingPhoto() || isAnalyzingPhoto()) return false;
+  if (state.battleStartTimer || state.pendingFloorAdvance || isImageInputBusy()) return false;
   return true;
 }
 
@@ -7636,7 +7646,9 @@ function finishCurrentBattle(result) {
       ? `生气形态打怪不掉${getResourceName()}。点头像换个形态，就能继续攒补给。`
       : getFilmCount() >= 1 ? `背包里还有 ${formatFilmCount()} ${getResourceName()}，点空装备格就能再添一件。`
         : `再攒 ${formatFilmAmount(1 - getFilmCount())} ${getResourceName()}，就能添件装备。`;
-    addBattleEvent(supplyHint, "info");
+    addBattleEvent(hasPendingPhoto()
+      ? `${getPendingImageLabel()}还在原格。点「待鉴定」可以继续处理。`
+      : supplyHint, "info");
   }
   if (result === "defeat") {
     createDefeatCareerSummary();
@@ -8642,8 +8654,13 @@ function canSelectEquipmentSlot(index) {
   return !isEquipmentLocked();
 }
 
+// 待鉴定仅占用装备操作。编辑或请求结束后，战斗不依赖是否出现过鉴定错误。
+function isImageInputBusy() {
+  return isAnalyzingPhoto() || state.cropMode || state.drawing.open;
+}
+
 function isBattleActionLocked() {
-  return isAnalyzingPhoto() || hasBlockingPendingPhoto() || Boolean(state.bossReward) || (isIntroFloor() && !hasSelectedAllIntroRewards());
+  return isImageInputBusy() || Boolean(state.bossReward) || (isIntroFloor() && !hasSelectedAllIntroRewards());
 }
 
 function handleBattleEndAdvance() {
@@ -11324,14 +11341,6 @@ function getDrawingGateStatText(gate, fallback = "") {
   return gate.normalizedEvidence || fallback;
 }
 
-function shouldAllowRetryablePendingPhotoForBattle() {
-  return Boolean(state.lastPhoto && state.lootError && !isAnalyzingPhoto());
-}
-
-function hasBlockingPendingPhoto() {
-  return hasPendingPhoto() && !shouldAllowRetryablePendingPhotoForBattle();
-}
-
 function sanitizeDrawingStatAffinityForGate(statAffinity = [], gate, text = "") {
   if (!gate || gate.level === "unformed") return [];
   const source = String(text || "");
@@ -13263,10 +13272,6 @@ function render(options = {}) {
     regen: battleStats.regen - stats.regen,
     lifesteal: battleStats.lifesteal - stats.lifesteal,
   };
-  const defeated = isPlayerDefeated();
-  const bossRewardPending = Boolean(state.bossReward);
-  const selectedBossReward = getSelectedBossRewardOption();
-
   state.player.hp = Math.max(0, Math.min(state.player.hp, stats.maxHp));
   const form = getHeroForm();
   els.heroAvatarImage.src = getHeroFormImageUrl(form);
@@ -13294,9 +13299,21 @@ function render(options = {}) {
   els.playerShield.textContent = `${state.player.shield}/${stats.shield}`;
 
   const { estimates: enemyDamageEstimates, summary } = getBattlePreview();
-  els.floorText.textContent = getFloorActionLabel(bossRewardPending);
+  els.floorText.textContent = getFloorActionLabel();
   renderEnemyField(enemyDamageEstimates);
   renderBattleReadout(summary);
+  renderFloorActions();
+  renderApiStatus();
+  renderCameraStatus();
+  renderEquipmentGrid();
+  renderEquipmentDetail();
+}
+
+// 画板与选区可以独立开关，离开编辑态时同步战斗按钮，不必再点一次怪物。
+function renderFloorActions() {
+  const defeated = isPlayerDefeated();
+  const bossRewardPending = Boolean(state.bossReward);
+  const selectedBossReward = getSelectedBossRewardOption();
   const actionRow = els.attackBtn.closest(".floor-action-row");
   actionRow?.classList.toggle("is-reward-choice", bossRewardPending);
   actionRow?.classList.toggle("is-clear", state.gameClear || defeated);
@@ -13356,11 +13373,6 @@ function render(options = {}) {
   els.fleeBtn.textContent = canRetreatCurrentBattle() ? "逃跑" : isHiddenLayerActive() ? "离开" : "绕过";
   els.fleeBtn.setAttribute("aria-label", canRetreatCurrentBattle() ? "逃跑，恢复到战前状态"
     : isHiddenLayerActive() ? "放弃本次救援，返回主塔" : "绕过本层并进入下一层");
-
-  renderApiStatus();
-  renderCameraStatus();
-  renderEquipmentGrid();
-  renderEquipmentDetail();
 }
 
 function getFloorActionLabel(bossRewardPending = Boolean(state.bossReward)) {
@@ -14189,20 +14201,25 @@ function renderEquipmentDetail() {
       : state.cropMode && !isPendingDrawing
       ? "在照片上拖出物品范围，确认后再鉴定。"
       : state.lootError
-      ? `${formatLootErrorMessage(state.lootError)}\n${pendingLabel}还在，未扣${getResourceName()}。可以重试，或先战斗再点「待鉴定」。`
+      ? `${formatLootErrorMessage(state.lootError, pendingSourceMode)}\n未扣补给，可重试。`
       : state.pendingCropRect && !isPendingDrawing
       ? apiHint || "只把圈定的部分交给鉴定台。"
       : apiHint
       ? apiHint
       : state.filmRolls >= 1
         ? isPendingDrawing
-          ? "画好了就点「鉴定」。想补上几笔，点「重画」。"
+          ? "点「鉴定」生成装备，或点「重画」重新画。"
           : "照片里有多个物品时，可以先圈定主体。"
-        : `${getResourceName()}不足，先击败怪物攒到新的${getInputActionName()}机会。`;
+        : "补给不足，先击败怪物攒到 1.0。";
     els.equipmentDetailName.textContent = state.pendingCropRect && !isPendingDrawing ? "已圈定主体" : `待鉴定${pendingLabel}`;
     els.equipmentDetailStats.innerHTML = "";
     els.equipmentDetailStats.hidden = true;
-    els.equipmentDetailDesc.textContent = pendingPhotoCopy;
+    const pendingHint = pendingSourceMode !== state.playMode
+      ? `可先战斗。${getInputActionName()}前请先鉴定或放弃${pendingLabel}。`
+      : "可先战斗，点「待鉴定」回来。";
+    els.equipmentDetailDesc.textContent = analyzing || state.cropMode
+      ? pendingPhotoCopy
+      : `${pendingPhotoCopy}\n${pendingHint}刷新或重开会丢图。`;
     els.equipmentActions.hidden = false;
     if (!analyzing) {
       els.photoActionBtn.hidden = false;
@@ -14642,7 +14659,7 @@ function renderHeroForms(options = {}) {
   showFormProfile(current);
 }
 
-function formatLootErrorMessage(message) {
+function formatLootErrorMessage(message, mode = state.playMode) {
   const text = String(message || "").trim();
   if (!text) return "这次没能鉴定出来。";
   const cleaned = text
@@ -14659,7 +14676,7 @@ function formatLootErrorMessage(message) {
     return "主体已经看清，但尺寸太大，带不进塔。";
   }
   if (/没有形成可用属性|没有醒出力量|可用属性/.test(cleaned)) {
-    return modeText("这张照片没有形成可用装备。");
+    return modeText("这张照片没有形成可用装备。", mode);
   }
   if (/已取消(?:重)?鉴定/.test(cleaned)) {
     return "已取消鉴定。";

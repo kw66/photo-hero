@@ -258,6 +258,7 @@ async function run() {
     await require("./instant.cjs")(page);
     await require("./appraisal.cjs")(page);
     await require("./identification.cjs")(page);
+    await require("./pending-battle.cjs")(page);
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();
