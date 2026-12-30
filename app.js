@@ -576,6 +576,49 @@ const liteIdentificationUserPromptDrawing = [
 
 const statOrder = ["hp", "attack", "defense", "speed", "shield", "lifesteal", "regen"];
 
+// 字段顺序与上方两份鉴定提示一致。仍由 parseAppraisalResponse 校验实际回包。
+function ollamaAppraisalFormat(sourceMode) {
+  const drawing = sourceMode === "drawing";
+  const text = { type: "string" };
+  const flag = { type: "boolean" };
+  const score = { type: "integer", enum: [0, 1, 2, 3] };
+  const detailScore = { type: "integer", enum: [0, 1, 2] };
+  const properties = {
+    ...(drawing ? { visualEvidence: { type: "array", items: text, maxItems: 6 } } : {}),
+    subject: text,
+    objectType: text,
+    name: text,
+    ...(drawing ? {
+      recognition: { type: "string", enum: ["unrecognizable", "simple_symbol", "recognizable_object", "clear_equipment"] },
+    } : {}),
+    equipable: flag,
+    scene: flag,
+    ...(drawing ? {} : {
+      tooLarge: flag,
+      authentic: { type: "string", enum: ["real", "web", "screenshot", "ai", "product", "unknown"] },
+    }),
+    clarity: score,
+    ...(drawing ? {} : { subjectArea: score, realPhoto: score }),
+    craft: score,
+    appeal: score,
+    ...(drawing ? {} : { backgroundClean: detailScore, focusLight: detailScore, interesting: detailScore }),
+    identityDescription: text,
+    stats: { type: "array", items: { type: "string", enum: statOrder }, minItems: 1, maxItems: 3 },
+    special: flag,
+    desc: text,
+    // 直接列出允许的百分位，避免模型把 0–3 的评分填到置信度里。
+    confidence: { type: "number", enum: Array.from({ length: 101 }, (_, i) => i / 100) },
+  };
+  return {
+    type: "json_schema",
+    json_schema: {
+      name: "appraisal",
+      strict: true,
+      schema: { type: "object", properties, required: Object.keys(properties), additionalProperties: false },
+    },
+  };
+}
+
 const heroForms = [
   {
     id: "hp",
@@ -5393,7 +5436,7 @@ async function analyzeDirectly(config, image, options = {}) {
         content: makeVisionUserContent(config, prompt, [image], sourceMode),
       },
     ],
-  }, { json: true });
+  }, { json: true, appraisalMode: sourceMode });
 
   try {
     response = await fetchJsonWithTimeout(buildChatEndpoint(config.baseUrl), {
@@ -5498,7 +5541,11 @@ function withProviderRequestOptions(config, body, options = {}) {
   const deepseek = isDeepSeekConfig(config);
   const ollama = config.presetId === "ollama";
   if (deepseek || ollama) {
-    if (options.json) next.response_format = { type: "json_object" };
+    if (options.json) {
+      next.response_format = ollama && USE_LITE_APPRAISAL && options.appraisalMode
+        ? ollamaAppraisalFormat(options.appraisalMode)
+        : { type: "json_object" };
+    }
     if (deepseek) next.thinking = { type: "disabled" };
     if (ollama) next.reasoning_effort = "none";
     return next;

@@ -75,9 +75,13 @@ module.exports = async function checkAppraisal(page) {
         }
         checkHere(!appraise.body.sourceMode && !appraise.body.experienceTask, "不附带公共代理参数");
         checkHere(appraise.body.model === config.model && appraise.body.max_tokens === 768, "鉴定模型与输出限制");
+        checkHere(!test.body.response_format, "识图测试需要纯文本");
         if (id === "deepseek" || id === "ollama") {
-          checkHere(appraise.body.response_format.type === "json_object" && !test.body.response_format, "只在结构化任务强制 JSON");
+          const format = id === "ollama" ? "json_schema" : "json_object";
+          checkHere(appraise.body.response_format?.type === format, "画作重鉴定格式");
           checkHere(!("enable_thinking" in appraise.body), "不支持的参数");
+        } else {
+          checkHere(!appraise.body.response_format, "不向自定义接口附加输出格式");
         }
         if (id === "deepseek") {
           checkHere(appraise.body.thinking.type === "disabled" && appraise.url === "https://api.deepseek.com/chat/completions", "DeepSeek 请求不匹配");
@@ -90,6 +94,7 @@ module.exports = async function checkAppraisal(page) {
         const same = await compareIdentifiedObjects(config, {image:testImage}, {image:testImage});
         const duplicate = requests.at(-1);
         checkHere(same && duplicate.content.filter(c => c.type === "image_url").length === 2, "物品双图比对");
+        checkHere(duplicate.body.response_format?.type === (id === "custom" ? undefined : "json_object"), "双图比对不使用装备鉴定格式");
         checkHere([test, duplicate].every(r => r.url === appraise.url && r.body.model === appraise.body.model &&
           r.headers.Authorization === appraise.headers.Authorization && !JSON.stringify(r.body).includes("offline-")), "测试或查重串用配置");
         rows.push([id,config.model]);
@@ -521,7 +526,7 @@ module.exports = async function checkAppraisal(page) {
               body.reasoning_effort !== "none" || options.headers.Authorization || options.headers["api-key"])
             throw Error("本机地址、型号或密钥隔离错误");
           const content = body.messages.at(-1).content;
-          calls.push([Array.isArray(content) ? content.filter(p=>p.type==="image_url").length : 0, !!body.response_format]);
+          calls.push([Array.isArray(content) ? content.filter(p=>p.type==="image_url").length : 0, body.response_format ?? null]);
           return new Response(JSON.stringify({choices:[{message:{content:reply}}]}));
         };
         reply="VISION OK";
@@ -530,6 +535,9 @@ module.exports = async function checkAppraisal(page) {
           clarity:3,subjectArea:2,backgroundClean:1,realPhoto:3,focusLight:2,interesting:2,
           authentic:"real",identityDescription:"白瓷、弧形杯柄",confidence:.92});
         await analyzeDirectly(config,image,{sourceMode:"photo"});
+        reply=JSON.stringify({name:"长剑",subject:"剑",stats:["attack"],equipable:true,scene:false,
+          recognition:"clear_equipment",visualEvidence:["剑尖","护手"],clarity:3,craft:2,appeal:2,confidence:.94});
+        await analyzeDirectly(config,image,{sourceMode:"drawing",reappraise:true});
         reply=JSON.stringify({sameObject:true,confidence:.91});
         await compareIdentifiedObjects(config,{image},{image});
         reply="《旧塔》\n勇者收起伞，走下塔去。";
@@ -545,9 +553,75 @@ module.exports = async function checkAppraisal(page) {
   });
   assert.deepEqual(localWire.map(r=>r.model),["qwen3.8:27b","qwen3.5:9b","gemma4:12b","bonsai-2:9b","qwen3.5:4b"]);
   for (const row of localWire) {
-    assert.deepEqual(row.calls,[[1,false],[1,true],[2,true],[0,false]]);
+    assert.deepEqual(row.calls.map(([count,format])=>[count,format?.type ?? null]),
+      [[1,null],[1,"json_schema"],[1,"json_schema"],[2,"json_object"],[0,null]]);
+    for (const [index,drawing] of [[1,false],[2,true]]) {
+      const {strict,schema} = row.calls[index][1].json_schema;
+      const props = schema.properties;
+      assert.equal(strict,true);
+      assert.equal(schema.type,"object");
+      assert.equal(schema.additionalProperties,false);
+      assert.deepEqual(schema.required,Object.keys(props));
+      const modeFields = drawing ? ["recognition","visualEvidence"] :
+        ["tooLarge","authentic","subjectArea","realPhoto","backgroundClean","focusLight","interesting"];
+      assert.deepEqual([...schema.required].sort(),[
+        "subject","objectType","name","equipable","scene","clarity","craft","appeal",
+        "identityDescription","stats","special","desc","confidence",...modeFields,
+      ].sort());
+      for (const key of ["equipable","scene","special"]) assert.equal(props[key].type,"boolean");
+      assert.deepEqual(props.confidence.enum,Array.from({length:101},(_,i)=>i/100));
+      for (const key of ["clarity","craft","appeal"]) assert.deepEqual(props[key].enum,[0,1,2,3]);
+      assert.deepEqual(props.stats.items.enum,["hp","attack","defense","speed","shield","lifesteal","regen"]);
+      assert.deepEqual([props.stats.minItems,props.stats.maxItems],[1,3]);
+      if (drawing) {
+        assert.equal(props.visualEvidence.items.type,"string");
+        assert.deepEqual(props.recognition.enum,["unrecognizable","simple_symbol","recognizable_object","clear_equipment"]);
+      } else {
+        assert.equal(props.tooLarge.type,"boolean");
+        assert.deepEqual(props.authentic.enum,["real","web","screenshot","ai","product","unknown"]);
+        for (const key of ["subjectArea","realPhoto"]) assert.deepEqual(props[key].enum,[0,1,2,3]);
+        for (const key of ["backgroundClean","focusLight","interesting"]) assert.deepEqual(props[key].enum,[0,1,2]);
+      }
+    }
     assert.equal(row.cmd,"ollama pull "+row.model);
     assert.match(row.hint,/显存/);
   }
-  console.log("ok  五款本地模型的排序、安装提示、配置切换和识图、查重、塔史请求");
+  console.log("ok  五款本地模型的照片与画作鉴定格式、配置切换、识图、查重和塔史请求");
+
+  // 模型即使没有遵守 schema，也不能把漏填的字段推断成 true，或直接把置信度截到 1。
+  const rejected = await read(async () => {
+    const originalFetch = window.fetch;
+    const image = makeVisionTestImage();
+    const results = [];
+    try {
+      applyPreset("ollama");
+      for (const [mode,reply] of [
+        ["photo",{subject:"雨伞",name:"黑色折叠伞",equipable:true,scene:false,tooLarge:false,
+          clarity:2,subjectArea:3,realPhoto:2,backgroundClean:1,focusLight:2,interesting:1,
+          identityDescription:"黑色、收拢的伞面",confidence:2}],
+        ["drawing",{subject:"剑",name:"",stats:["attack"],identityDescription:"三角形剑尖、十字护手",
+          clarity:3,craft:2,appeal:2,confidence:.95}],
+      ]) {
+        resetGame();
+        state.playMode = mode;
+        enterTowerFromIntro();
+        state.lastPhoto = image;
+        state.pendingSourceMode = mode;
+        let requests = 0;
+        window.fetch = async () => {
+          requests++;
+          return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify(reply)}}]}));
+        };
+        await analyzePhoto();
+        results.push([requests, /不完整/.test(state.lootError), state.lastPhoto === image,
+          state.inventory.some(Boolean), getFilmCount()]);
+      }
+    } finally {
+      window.fetch = originalFetch;
+      resetGame();
+    }
+    return results;
+  });
+  assert.deepEqual(rejected,[[1,true,true,false,3],[1,true,true,false,3]]);
+  console.log("ok  本地模型置信度越界、画作漏填字段均保留待鉴定图与补给");
 };

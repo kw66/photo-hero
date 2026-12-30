@@ -71,6 +71,8 @@
 
 首次使用推荐 **Qwen3.5 4B**。下拉框按预估识图能力从强到弱排列。旧配置已选用 Qwen3-VL 的玩家可以继续使用原型号。
 
+本地模型鉴定和重鉴定时，游戏分别为照片、画作指定 [Ollama 结构化输出格式](https://docs.ollama.com/capabilities/structured-outputs)，减少漏填字段和评分越界。游戏仍会检查返回结果。若提示「鉴定结果不完整」，可以在原格重试，不扣补给。
+
 | 本地模型 | Windows 模型下载量 | 配置建议 |
 | --- | ---: | --- |
 | [Qwen3.8 27B](https://ollama.com/library/qwen3.8:27b) | 18 GB | 24 GB 显存的高配电脑 |
