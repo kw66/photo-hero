@@ -24,7 +24,7 @@ async function run() {
       const url = new URL(route.request().url());
       const file = decodeURIComponent(url.pathname.slice(1));
       if (url.origin !== origin || route.request().method() !== "GET" ||
-          !/^(index\.html|styles\.css|app\.js|pixel-art\.js|battle\.js|combat-review\.js|assets\/[\w./-]+|docs\/game-cover\.webp)$/.test(file) ||
+          !/^(index\.html|styles\.css|app\.js|pixel-art\.js|battle\.js|achievements\.js|combat-review\.js|assets\/[\w./-]+|docs\/game-cover\.webp)$/.test(file) ||
           file.includes("..")) return route.abort();
       if (file === "assets/heroes/form-attack.png") await held;
       return route.fulfill({ path: path.join(root, file) });
@@ -41,6 +41,7 @@ async function run() {
       await require("./workshop.cjs")(page);
       await require("./battle-ui.cjs")(page);
       await require("./wish.cjs")(page);
+      await require("./achievements.cjs")(page);
     };
     if (webkitSlot || webkitUI || process.argv.includes("--ui")) {
       resume();

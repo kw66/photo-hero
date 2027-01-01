@@ -156,9 +156,11 @@ module.exports = async function checkIdentification(page) {
       await analyzePhoto();
       check(state.inventory[0]?.itemName === daily.name && getFilmCount()===2 && calls.at(-1).join()==="high","完整简笔画鉴定");
       const kept=state.inventory[0];
+      check(state.achievements.firstId === kept.id && state.achievements.modes.join() === "drawing","画作装备来源应记作画图");
       reply=minimalSword;
       await reappraiseSelectedItem();
       check(kept && state.inventory[0]===kept && getFilmCount()===2 && /武器/.test(state.lootError),"重鉴定拒绝武器，保留原装备和补给");
+      check(state.achievements.firstId === kept.id && state.achievements.modes.join() === "drawing","拒收武器不改变画图来源和首件记录");
       resetGame();
       enterTowerFromIntro();
       openDrawingCanvasForSelectedSlot();

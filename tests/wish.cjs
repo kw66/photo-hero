@@ -29,14 +29,19 @@ module.exports = async function checkWish(page) {
           let call = 0;
           Math.random = () => ++call === 4 ? (score - 8 + .5) / 31 : roll;
           const group = createWishOptions();
+          const effects = group.flatMap(option => option.specialEffects);
+          const kinds = new Set(group.map(option => JSON.stringify(option.stats))).size;
+          const mixed = effects.length === 2;
+          const validEffects = roll >= chance ? !effects.length
+            : mixed ? score >= 12 && score <= 16 && effects[0] !== effects[1] && kinds === (score < 15 ? 2 : 3)
+            : effects.length === 3 && score >= 15;
           const valid = group.every(option => {
             const required = getRandomSpecialRequiredStat(option.specialEffects[0]);
             return scoreItem(option) === score && option.value === score
-              && option.specialEffects.length === Number(roll < chance)
               && (!required || option.stats[required] > 0);
           });
-          if (!valid || group.length !== 3 || new Set(group.map(wishSignature)).size !== 3
-              || !restoreWishOptions(group)) failures.push([score, roll]);
+          if (!valid || !validEffects || kinds < 2 || group.length !== 3 || new Set(group.map(wishSignature)).size !== 3
+              || JSON.stringify(restoreWishOptions(group)) !== JSON.stringify(group)) failures.push([score, roll]);
         }
       }
     } finally {
@@ -46,7 +51,43 @@ module.exports = async function checkWish(page) {
     return failures;
   });
   assert.deepEqual(results, []);
-  console.log("ok  祈愿 8–38 分同级同分、统一词条概率、属性依赖与重复结果保底");
+  console.log("ok  祈愿 8–38 分同级同分、词条概率、混合组、属性依赖与重复结果保底");
+
+  // 旧存档中已经看过的 16 分三件套。保留首件，修正一次，后续读档不能再换一组。
+  const legacyGroup = await read(() => {
+    const stats = normalizeStats({ hp:1, shield:1 });
+    state.wishOptions = [
+      ["银鳞胸甲", "胸甲", "killShield"],
+      ["回春圣杯", "圣杯", "killMaxHp"],
+      ["远行罗盘", "罗盘", "killDefense"],
+    ].map(([itemName,subjectName,key]) => ({itemName,subjectName,value:16,stats,specialEffects:[key]}));
+    saveGame();
+    return state.wishOptions;
+  });
+  await page.reload();
+  await page.waitForSelector("body:not(.is-booting)");
+  const migrated = await choices();
+  assert.deepEqual(migrated[0], legacyGroup[0]);
+  assert.deepEqual(migrated.map(o => o.value), [16,16,16]);
+  assert.deepEqual(migrated.map(o => o.specialEffects.length), [1,1,0]);
+  assert.equal(new Set(migrated.flatMap(o => o.specialEffects)).size, 2);
+  assert.equal(new Set(migrated.map(o => JSON.stringify(o.stats))).size, 3);
+  assert.deepEqual(await page.evaluate(group => restoreWishOptions(group), legacyGroup), migrated);
+  assert.deepEqual(await read(() => {
+    const [a,b,c] = state.wishOptions;
+    const noEffect = (value, stats) => ({ ...c, value, stats:normalizeStats(stats) });
+    const raw = noEffect(16, {hp: 16});
+    const duplicate = { ...a, stats: b.stats };
+    const higher = [a,b,c].map(o => ({...o, value:17, stats:{...o.stats, hp:o.stats.hp+1}}));
+    const varied = [a,b,{...a,specialEffects:["killDefense"]}];
+    return [
+      restoreWishOptions([a,c,raw]) === null,
+      restoreWishOptions([a,duplicate,c]) === null,
+      restoreWishOptions(higher) === null,
+      JSON.stringify(restoreWishOptions(varied)) === JSON.stringify(varied),
+    ];
+  }), [true,true,true,true]);
+  console.log("ok  旧候选只调整三件基础属性全同的组，保留首件和已有差异，拒绝异常混合组");
 
   await click("#photoActionBtn");
   const first = await choices();
@@ -54,7 +95,9 @@ module.exports = async function checkWish(page) {
   assert.deepEqual(await status(), [3, 0, true]);
   assert.ok(await page.isDisabled("#wishConfirm"));
   assert.deepEqual(await cards.locator(".wish-name").allTextContents(), first.map(o => o.itemName));
-  assert.equal(await cards.locator(".wish-effect").count(), first[0].specialEffects.length * 3);
+  assert.deepEqual(first, migrated);
+  assert.equal(await cards.locator(".wish-effect").count(), 2);
+  assert.equal(await cards.last().locator(".wish-pure").innerText(), "纯属性 · 无词条");
   await page.keyboard.press("ArrowRight");
   await page.keyboard.press("Enter");
   assert.equal(await cards.nth(1).getAttribute("aria-pressed"), "true");
@@ -108,6 +151,10 @@ module.exports = async function checkWish(page) {
   assert.notEqual(replacement.id, original.id);
   assert.equal(replacement.reappraisedFromId, original.id);
   assert.equal(replacement.sourceMode, "random");
+  assert.deepEqual(await read(() => state.achievements.modes), ["random"]);
+  assert.equal(await read(() => state.achievements.firstId), original.id);
+  assert.deepEqual(await read(() => state.achievements.effects),
+    [...new Set([...original.specialEffects, ...replacement.specialEffects])]);
   assert.equal(replacement.itemName, next[1].itemName);
   assert.deepEqual(replacement.stats, next[1].stats);
   assert.deepEqual(replacement.specialEffects, next[1].specialEffects);
@@ -153,7 +200,7 @@ module.exports = async function checkWish(page) {
   assert.deepEqual(checks, Array(7).fill(true));
   console.log("ok  旧存档、目标格失效、补给不足、无效候选、首领奖励下限和重开保护");
 
-  // 12 分刚好能容纳一个词条，没有基础属性。选不同空格时必须重算同名词条的优先级。
+  // 12 分时两件只有词条，第三件只有属性。换空格时必须重算同名词条的优先级。
   const warnings = await read(() => {
     resetGame();
     state.playMode = "random";
@@ -168,7 +215,7 @@ module.exports = async function checkWish(page) {
     state.selectedSlotIndex = 1;
     state.wishOptions = group;
     wishForRandomEquipment();
-    const stats = els.wishChoices.querySelectorAll(".wish-stats").length;
+    const counts = [".wish-stats", ".wish-effect", ".wish-pure"].map(s => els.wishChoices.querySelectorAll(s).length);
     els.wishChoices.firstElementChild.click();
     els.wishConfirm.click();
     state.wishOptions = group;
@@ -180,8 +227,8 @@ module.exports = async function checkWish(page) {
       return text;
     });
     resetGame();
-    return [stats, ...notices];
+    return [...counts, ...notices];
   });
-  assert.deepEqual(warnings, [0, "同名词条仅第 2 格生效", "优先于第 2 格生效，不叠加"]);
+  assert.deepEqual(warnings, [1, 2, 1, "同名词条仅第 2 格生效", "优先于第 2 格生效，不叠加"]);
   console.log("ok  纯词条候选、前后格同名词条提示");
 };

@@ -108,7 +108,8 @@ module.exports = async function checkInstantBattle(page) {
       return {floor:state.floor, hp:state.player.hp, shield:state.player.shield, film:getFilmCount(), kills:state.runKills,
         level:getHeroFormLevel(), result:report?.result, lines:report?.details, reward:state.bossReward?.options.length,
         rescued:hasRescuedPrincess(), clear:state.gameClear, ending:state.careerSummary?.snapshot?.trueEnding,
-        active:!!state.currentBattle, timer:state.autoBattleTimer || state.floorAdvanceTimer};
+        active:!!state.currentBattle, timer:state.autoBattleTimer || state.floorAdvanceTimer,
+        achievements:state.achievements.done, feats:report?.feats};
     };
     return ["multi","defeat","boss","timeout","hidden","retry","clear"].map(tag => [tag,run(tag,false),run(tag,true)]);
   });

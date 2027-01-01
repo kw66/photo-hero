@@ -135,6 +135,7 @@ function createBattleEngine(state, effects = {}) {
       const sourceEnemy = activeEnemies.find((enemy) => hasTrait(enemy, "breakShield"));
       const shieldLoss = state.player.shield;
       state.player.shield = 0;
+      if (state.currentBattle.feats) state.currentBattle.feats.lost = true;
       const reflectResult = applyShieldReflectDamageToEnemy(sourceEnemy, shieldLoss);
       const reflectText = reflectResult.totalDamage > 0 ? `，反伤 ${reflectResult.totalDamage}` : "";
       addActionLine(`警卫破盾，护盾清空 ${shieldLoss}${reflectText}。`);
@@ -299,6 +300,21 @@ function createBattleEngine(state, effects = {}) {
     return results;
   }
 
+  // 实战才有 feats。逐次记录命中，不能把连击两段相加当作一击。
+  function damageEnemy(enemy, damage) {
+    const before = enemy.hp;
+    const shieldLoss = Math.min(enemy.shield || 0, damage);
+    enemy.shield = Math.max(0, (enemy.shield || 0) - shieldLoss);
+    const hpDamage = Math.max(0, damage - shieldLoss);
+    enemy.hp = Math.max(0, enemy.hp - hpDamage);
+    const feats = state.currentBattle?.feats;
+    if (feats && before > 0 && enemy.hp === 0) {
+      if (before === enemy.maxHp) feats.oneShot = true;
+      if (!feats.enemyActed) feats.firstStrike = true;
+    }
+    return { shieldLoss, hpDamage, totalDamage: shieldLoss + hpDamage };
+  }
+
   function applyHeroDamageToEnemy(enemy, stats, source = "attack", context = {}) {
     const attackMultiplier = Math.max(1, context.attackMultiplier || 1);
     const rawDamage = Math.max(0, Math.trunc((stats.atk || 0) * attackMultiplier) - getEffectiveEnemyDefense(enemy, stats));
@@ -306,11 +322,7 @@ function createBattleEngine(state, effects = {}) {
     let damage = rawDamage + shieldCrashDamage;
     damage = applyEnemyIncomingDamageModifiers(enemy, damage, getActiveBattleEnemies());
 
-    const shieldLoss = Math.min(enemy.shield || 0, damage);
-    enemy.shield = Math.max(0, (enemy.shield || 0) - shieldLoss);
-    const hpDamage = Math.max(0, damage - shieldLoss);
-    enemy.hp = Math.max(0, enemy.hp - hpDamage);
-    const totalDamage = shieldLoss + hpDamage;
+    const { shieldLoss, hpDamage, totalDamage } = damageEnemy(enemy, damage);
     if (source === "attack" || source === "prebattle" || totalDamage > 0) effects.enemyHit?.(enemy.id);
     const traitChanges = triggerEnemyDamagedTraits(enemy);
 
@@ -368,11 +380,7 @@ function createBattleEngine(state, effects = {}) {
   function applyFixedHeroDamageToEnemy(enemy, damage, source = "sweep") {
     const fixedDamage = Math.max(0, Math.trunc(damage || 0));
     const modifiedDamage = applyEnemyIncomingDamageModifiers(enemy, fixedDamage, getActiveBattleEnemies());
-    const shieldLoss = Math.min(enemy.shield || 0, modifiedDamage);
-    enemy.shield = Math.max(0, (enemy.shield || 0) - shieldLoss);
-    const hpDamage = Math.max(0, modifiedDamage - shieldLoss);
-    enemy.hp = Math.max(0, enemy.hp - hpDamage);
-    const totalDamage = shieldLoss + hpDamage;
+    const { shieldLoss, hpDamage, totalDamage } = damageEnemy(enemy, modifiedDamage);
     if (totalDamage > 0 || fixedDamage > 0) effects.enemyHit?.(enemy.id);
     const traitChanges = fixedDamage > 0 ? triggerEnemyDamagedTraits(enemy) : [];
     return {
@@ -400,6 +408,7 @@ function createBattleEngine(state, effects = {}) {
     const defeated = wasAlive && enemy.hp <= 0;
     if (defeated) defeatEnemy(enemy);
     effects.reflect?.(result.totalDamage, defeated);
+    if (state.currentBattle?.feats) state.currentBattle.feats.reflect += result.totalDamage;
     addBattleValueToInstances(getEquippedPhotoEffectInstances("shieldReflect"), result.totalDamage);
     return { ...result, defeated };
   }
@@ -459,6 +468,8 @@ function createBattleEngine(state, effects = {}) {
   }
 
   function resolveMonsterStrike(enemy, stats, round) {
+    const feats = state.currentBattle?.feats;
+    if (feats) feats.enemyActed = true;
     const hitCount = getTraitValue(enemy, "multiHit", 1);
     let totalHpLoss = 0;
     let totalShieldLoss = 0;
@@ -489,6 +500,7 @@ function createBattleEngine(state, effects = {}) {
       const effectiveDamage = isImmune ? 0 : damage;
       const shieldLoss = Math.min(state.player.shield, effectiveDamage);
       const hpLoss = effectiveDamage - shieldLoss;
+      if (feats && (hpLoss > 0 || shieldLoss > 0)) feats.lost = true;
       state.player.shield -= shieldLoss;
       state.player.hp = Math.max(0, state.player.hp - hpLoss);
       totalHpLoss += hpLoss;
@@ -622,6 +634,7 @@ function createBattleEngine(state, effects = {}) {
     const beforeHp = state.player.hp;
     state.player.hp = Math.min(stats.maxHp, state.player.hp + amount);
     result.hp = state.player.hp - beforeHp;
+    if (state.currentBattle?.feats) state.currentBattle.feats.regen += result.hp;
 
     if (shouldRegenAffectShield() && stats.shield > 0) {
       const beforeShield = state.player.shield;
@@ -640,6 +653,7 @@ function createBattleEngine(state, effects = {}) {
     const beforeHp = state.player.hp;
     state.player.hp = Math.min(stats.maxHp, state.player.hp + recovery);
     result.hp = state.player.hp - beforeHp;
+    if (state.currentBattle?.feats) state.currentBattle.feats.drain += result.hp;
 
     if (shouldLifestealAffectShield() && stats.shield > 0) {
       const beforeShield = state.player.shield;

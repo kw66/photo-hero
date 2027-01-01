@@ -115,7 +115,7 @@ module.exports = async function checkPanels(page) {
   const header = "#secondaryArea, #secondaryArea .dialog-close, .info-tab-button";
   const heading = "#secondaryArea .dialog-close, .preset-button";
   const tabs=await page.locator(".info-tab-button").allTextContents();
-  assert.deepEqual(tabs,["图鉴","装备","战斗","统计","作者"]);
+  assert.deepEqual(tabs,["图鉴","装备","战斗","成就","统计","作者"]);
   const initialSave = await snapshot();
   const openHandbook = async () => {
     await click("#infoToggleBtn");
@@ -132,7 +132,7 @@ module.exports = async function checkPanels(page) {
   for (const [width,height] of [[1366,768],[390,844],[844,390],[568,320],[320,568]]) {
     await page.setViewportSize({width,height});
     const fixed = await geometry(header);
-    for(const id of ["bestiary","photo","battle","stats","about"]) {
+    for(const id of ["bestiary","photo","battle","achievements","stats","about"]) {
       await click("#tab-"+id);
       await checkLayout();
       assert.equal(await page.locator("#page-"+id).isVisible(),true);
@@ -184,7 +184,7 @@ module.exports = async function checkPanels(page) {
   assert.deepEqual(await page.locator("#guideCosts td").allTextContents(),["+0.4","−0.6","+0.5","−0.5","+0.6","−0.4","+0.7","−0.3"]);
   assert.deepEqual(await page.locator("#guideLimits strong").allTextContents(),["100 回合","150 回合","200 回合"]);
   assert.equal(await snapshot(),initialSave);
-  console.log("ok  电脑和手机五页手册、图鉴翻页、六个章节位置稳定，换序示例 47 / 71 不改存档");
+  console.log("ok  电脑和手机六页手册、图鉴翻页、六个章节位置稳定，换序示例 47 / 71 不改存档");
   assert.equal(await page.locator("#page-about .author-link").count(),3);
   const post = page.getByRole("link", { name:"小红书交流帖", exact:true });
   assert.equal(await post.getAttribute("id"),"xiaohongshuPostLink");

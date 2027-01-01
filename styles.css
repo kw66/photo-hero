@@ -5439,7 +5439,7 @@ html:has(.game-dialog[open]) { overflow: hidden; }
 .secondary-area :is(.info-panel,.preset-row,.dialog-heading) button:is(:hover,:active) { transform: none; }
 .info-tabs, .preset-row { display: grid; gap: 7px; padding: 3px 0 5px; }
 .info-tabs {
-  grid-template-columns: repeat(5, minmax(0,1fr)); padding-bottom: 13px;
+  grid-template-columns: repeat(6, minmax(0,1fr)); padding-bottom: 13px;
 }
 .info-tab-button [data-guide-icon] { display: grid; width: 23px; height: 23px; }
 .info-tab-button svg { width: 100%; height: 100%; filter: drop-shadow(0 2px 0 #080e3a60); }
@@ -7554,7 +7554,7 @@ img.guide-icon { image-rendering: pixelated; filter: saturate(1.45); }
 }
 #shareDialog[open] {
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto auto;
+  grid-template-rows: auto auto minmax(0, 1fr) auto auto;
   gap: 11px;
 }
 #shareDialog form, .share-actions, .share-actions label {
@@ -7702,7 +7702,7 @@ img.guide-icon { image-rendering: pixelated; filter: saturate(1.45); }
 .wish-name { color: white; font: 900 19px/1.3 var(--font-title); }
 .wish-stats { display: flex; flex-wrap: wrap; justify-content: center; gap: 3px 12px; color: #8effd0; }
 .wish-stats span { white-space: nowrap; }
-.wish-effect {
+.wish-effect, .wish-pure {
   width: 100%;
   padding-top: 8px;
   margin-top: auto;
@@ -7710,6 +7710,7 @@ img.guide-icon { image-rendering: pixelated; filter: saturate(1.45); }
   font-size: 14px;
   color: var(--ink-soft);
 }
+.wish-pure { color: #a6ebff; }
 .wish-effect b { color: var(--brass); margin-right: 6px; }
 .wish-effect small { display: block; margin-top: 4px; color: #ffb8a4; font-size: 13px; }
 .wish-actions {
@@ -7749,7 +7750,7 @@ img.guide-icon { image-rendering: pixelated; filter: saturate(1.45); }
   .wish-tier { font-size: 12px; }
   .wish-name { font-size: 17px; }
   .wish-stats { justify-content: flex-start; gap: 2px 9px; }
-  .wish-effect { margin: 0; padding-top: 4px; font-size: 13px; }
+  .wish-effect, .wish-pure { margin: 0; padding-top: 4px; font-size: 13px; }
   #wishCurrent:not([hidden]) { font-size: 13px; margin-bottom: 9px; padding: 7px 10px; }
   .wish-actions { padding-block: 8px 14px; gap: 8px; }
   #wishHint { font-size: 12px; }
@@ -7770,11 +7771,187 @@ img.guide-icon { image-rendering: pixelated; filter: saturate(1.45); }
   #wishCurrent:not([hidden]) { font-size: 12px; padding: 4px 7px; margin-bottom: 7px; }
   #wishChoices { gap: 9px; }
   .wish-card { gap: 3px; padding: 6px; font-size: 13px; }
-  .wish-tier, .wish-effect, #wishHint, .wish-effect small { font-size: 12px; }
-  .wish-effect { padding-top: 4px; }
+  .wish-tier, .wish-effect, .wish-pure, #wishHint, .wish-effect small { font-size: 12px; }
+  .wish-effect, .wish-pure { padding-top: 4px; }
   .wish-stats { gap: 1px 6px; }
   .wish-art { width: 35px; }
   .wish-name { font-size: 15px; }
   .wish-actions { padding-block: 3px 9px; }
   #wishConfirm { font-size: 14px; min-height: 35px; }
+}
+
+/* 成就册 */
+#page-achievements { padding: 1px 3px 5px 0; font-size: 14px; line-height: 1.45; }
+#medalSummary {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 12px 18px; border-radius: 9px; border: 1px solid #637ed3;
+  background: radial-gradient(ellipse at left top, #2859a4, transparent 55%), linear-gradient(110deg, #18295d, #33286a);
+}
+.medal-count { display: flex; align-items: center; gap: 14px; flex: none; }
+.medal-count svg { width: 46px; height: 46px; filter: drop-shadow(0 3px 0 #070f40); }
+.medal-count strong { font-size: 28px; line-height: 1.15; color: var(--brass); }
+.medal-count small { font-size: 17px; color: #e0eeff; }
+.medal-count span { display: block; margin-top: 2px; color: var(--pale); font-size: 13px; }
+.medal-rewards { min-width: 0; text-align: right; }
+.medal-rewards p { margin: 0 0 6px; color: #edf1ff; }
+.medal-rewards b { color: var(--brass); }
+.medal-rewards > div { display: flex; gap: 6px; }
+.medal-rewards span {
+  border: 1px solid #6a72b7; border-radius: 4px; padding: 2px 10px;
+  color: #c0c9e7; background: #181c49; font-size: 13px; white-space: nowrap;
+}
+.medal-rewards [data-lit="true"] {
+  font-weight: 750; background: var(--rim); border-color: #fff8; color: #18153f;
+  box-shadow: inset 0 -2px #22204a45;
+}
+#medalGroups {
+  position: sticky; top: 0; z-index: 1; background: #191f4c;
+  margin: 0 0 10px; padding-top: 5px;
+}
+#medalGroups small { font-size: 12px; color: #a3bbe8; }
+#medalGroups [aria-pressed="true"] small { color: #8bf4ff; }
+#medalList { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
+.medal-card {
+  min-width: 0; border-radius: 8px; border: 1px solid #41548e; background: #18214b;
+  color: var(--pale); scroll-margin-top: 54px;
+}
+article.medal-card, .medal-card > summary {
+  display: grid; align-content: start; grid-template-columns: 40px minmax(0,1fr);
+  gap: 4px 11px; padding: 11px 12px;
+}
+.medal-card > summary { cursor: pointer; list-style: none; border-radius: inherit; }
+.medal-card > summary::-webkit-details-marker { display: none; }
+.medal-card > summary:hover { background: #688eff1c; }
+.medal-card > summary:focus-visible { outline: 2px solid #99f9ff; outline-offset: -3px; }
+.medal-icon {
+  display: grid; place-items: center; grid-row: 1 / span 3;
+  width: 40px; height: 40px; border-radius: 7px; background: #111636;
+  box-shadow: 0 1px #667cc467, inset 0 2px 3px #080d29;
+}
+.medal-icon svg { width: 30px; height: 30px; }
+.medal-heading, .medal-detail { display: flex; align-items: center; justify-content: space-between; gap: 5px; }
+.medal-heading strong { color: #f1f5ff; font-size: 16px; }
+.medal-condition { text-wrap: pretty; }
+.medal-heading small { color: #a8b8dc; font-size: 12px; white-space: nowrap; }
+.medal-detail { flex-wrap: wrap; font-size: 13px; color: #94d9ff; font-weight: 650; }
+.medal-card time { font-size: 12px; color: #bac9ee; font-weight: 400; }
+.medal-card[data-unlocked="false"] .medal-icon svg { filter: saturate(.35); opacity: .8; }
+.medal-card[data-unlocked="true"] { border-color: #a18a58; background: linear-gradient(112deg,#353261,#1e2857); }
+.medal-card[data-unlocked="true"] .medal-heading :is(strong,small) { color: #ffe493; }
+.medal-card[data-done="true"] :is(.medal-heading small,.medal-detail) { color: #85ffd1; }
+.medal-more { color: #a1f6ff; font-weight: 650; }
+.medal-more::after { content: " ▾"; }
+.medal-card[open] .medal-more::after { content: " ▴"; }
+.medal-card[open] { grid-column: 1 / -1; border-color: #6ccef6; }
+.medal-collection { margin: 0 12px 12px; border-top: 1px solid #8fb6ff48; }
+.medal-collection p { font-size: 13px; margin: 9px 0; color: #ffe5a0; }
+.medal-collection ul { display: grid; grid-template-columns: repeat(auto-fit,minmax(85px,1fr)); gap: 6px; padding: 0; margin: 0; }
+.medal-collection li {
+  position: relative; display: grid; justify-items: center; place-content: center; gap: 2px;
+  background: #0e173d; border: 1px solid transparent; border-radius: 6px;
+  padding: 7px 2px; font-size: 13px; line-height: 1.3;
+}
+.medal-collection :is(img,svg) { width: 36px; height: 36px; object-fit: contain; }
+.medal-collection [data-collected="false"] :is(img,svg) { filter: grayscale(1); opacity: .52; }
+.medal-collection [data-collected="true"] { color: #86ffdb; border-color: #387f99; background: #143458; }
+.medal-collection [data-collected="true"] > span:first-of-type::before { content: "✓ "; }
+.medal-help { font-size: 13px; margin: 14px 3px 2px; color: #b9c8ea; }
+#medalTip { color: #bfddff; font-size: 14px; line-height: 1.6; margin: 0 2px 11px; }
+#medalNotice:not([hidden]) {
+  position: fixed; inset: max(12px,env(safe-area-inset-top)) auto auto 50%; transform: translateX(-50%);
+  z-index: 1200; display: flex; align-items: center; gap: 12px; width: max-content;
+  max-width: 94vw; padding: 10px 18px; margin: 0;
+  color: #ffe993; font-size: 15px; line-height: 1.5; pointer-events: none;
+  border: 1px solid #ffdf83; border-radius: 9px; background: linear-gradient(110deg,#303478,#171d4e);
+  box-shadow: inset 0 2px #fff3, 0 4px #070d38, 0 10px 24px #0006;
+}
+#medalNotice svg { flex: none; width: 32px; height: 32px; }
+#medalNotice span { display: block; color: #b5eeff; font-size: 13px; }
+@media (min-width: 830px) {
+  #medalList { grid-template-columns: repeat(3,minmax(0,1fr)); }
+  article.medal-card, .medal-card > summary {
+    grid-template-columns: 29px minmax(0,1fr); gap: 5px 8px; padding: 10px 11px;
+    align-content: normal; grid-template-rows: auto 1fr auto;
+  }
+  .medal-card > summary { height: 100%; }
+  .medal-card[open] > summary { height: auto; }
+  .medal-icon { grid-row: auto; width: 29px; height: 29px; }
+  .medal-icon svg { width: 23px; height: 23px; }
+  .medal-condition, .medal-detail { grid-column: 1 / -1; }
+  .medal-detail { align-self: end; }
+  .medal-collection ul { grid-template-columns: repeat(auto-fit,minmax(76px,1fr)); }
+  .medal-card[data-achievement="effects"] { grid-column: 1 / -1; }
+  .medal-card[open] > summary, .medal-card[data-achievement="effects"] > summary {
+    grid-template-columns: 42px minmax(0,1fr); gap: 3px 10px;
+  }
+  :is(.medal-card[open], .medal-card[data-achievement="effects"]) .medal-icon { grid-row: 1 / span 3; width: 40px; height: 40px; }
+  :is(.medal-card[open], .medal-card[data-achievement="effects"]) :is(.medal-condition,.medal-detail) { grid-column: 2; }
+  #medalSummary { padding-block: 9px; }
+  #medalGroups { padding-top: 2px; }
+  .medal-help { margin-top: 9px; }
+}
+@media (max-width: 740px) {
+  #medalList { grid-template-columns: minmax(0,1fr); gap: 8px; }
+  .medal-count { gap: 8px; }
+  .medal-count svg { width: 33px; height: 33px; }
+  .medal-rewards span { padding-inline: 6px; }
+}
+@media (max-width: 540px) {
+  .info-tab-button [data-guide-icon] { display: none; }
+  #medalSummary { padding: 9px 10px; }
+  .medal-count svg { display: none; }
+  .medal-count strong { font-size: 23px; }
+  .medal-count small { font-size: 15px; }
+  .medal-count span, .medal-rewards p, .medal-rewards span { font-size: 12px; }
+  .medal-rewards > div { gap: 3px; }
+  .medal-rewards span { padding: 2px 4px; }
+  #medalGroups button { font-size: 14px; }
+  article.medal-card, .medal-card > summary { grid-template-columns: 34px minmax(0,1fr); gap: 3px 8px; padding: 9px; }
+  .medal-icon { width: 34px; height: 34px; }
+  .medal-icon svg { width: 26px; height: 26px; }
+  .medal-heading strong { font-size: 15px; }
+  .medal-collection ul { grid-template-columns: repeat(3,minmax(0,1fr)); }
+}
+@media (max-width: 390px) {
+  #medalGroups small { display: none; }
+}
+@media (max-width: 370px) {
+  #medalSummary { display: grid; grid-template-columns: minmax(0,1fr); }
+  .medal-count { justify-content: space-between; }
+  .medal-count svg { display: block; }
+  .medal-count > div { flex: 1; display: flex; justify-content: space-between; align-items: center; }
+  .medal-rewards { text-align: left; }
+  .medal-rewards > div { justify-content: space-between; }
+  .medal-rewards span { flex: 1; text-align: center; }
+  .medal-collection li, .medal-heading small { font-size: 12px; }
+}
+
+/* 塔史称号和边框 */
+.career-card-head em { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.career-card-head .career-title-mark {
+  display: inline-flex; align-items: center; gap: 5px; width: fit-content; padding: 2px 7px;
+  border: 1px solid #e5bd70; border-radius: 5px; background: #161d45; color: #ffe694; font-size: 13px;
+}
+.career-title-mark svg { width: 18px; height: 18px; }
+.career-medals { display: flex; flex-wrap: wrap; gap: 5px; font-size: 13px; }
+.career-medals strong { width: 100%; color: #ffe693; }
+.career-medals span { padding: 3px 7px; background: #19335e; border-radius: 4px; color: #9bfddc; }
+.share-decoration { display: grid; grid-template-columns: minmax(0,1.4fr) minmax(0,1fr); gap: 10px; }
+.share-decoration label { display: flex; align-items: center; gap: 7px; min-width: 0; font-size: 14px; white-space: nowrap; }
+.share-decoration select {
+  flex: 1; width: 100%; min-width: 0; height: 36px; padding: 4px 6px; font: inherit;
+  background: #1a2452; color: #fff1a7; border: 1px solid #697ec9; border-radius: 6px;
+}
+@media (max-width: 460px), (max-height: 480px) {
+  .share-decoration label { display: grid; gap: 3px; color: #c9d6ff; font-size: 13px; }
+  .share-decoration { gap: 7px; }
+}
+@media (max-height: 480px) and (min-width: 550px) {
+  #shareDialog[open] {
+    width: min(96vw,840px); grid-template-columns: minmax(0,1fr) minmax(255px,.85fr);
+    grid-template-rows: auto 1fr auto auto; gap: 8px 14px;
+  }
+  #shareDialog .share-paper { grid-area: 1 / 1 / -1 / 2; }
+  .share-decoration { grid-template-columns: minmax(0,1fr); align-content: center; }
+  .share-decoration label { grid-template-columns: auto minmax(0,1fr); gap: 8px; }
 }

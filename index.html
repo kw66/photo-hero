@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#0c1033">
     <title>图片勇者</title>
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='88'>📷</text></svg>">
-    <link rel="stylesheet" href="./styles.css?v=20270101d">
+    <link rel="stylesheet" href="./styles.css?v=20270101g">
   </head>
   <body class="is-booting">
     <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
@@ -199,6 +199,7 @@
       </section>
     </main>
 
+    <div id="medalNotice" role="status" aria-live="polite" popover="manual" hidden></div>
     <dialog class="game-dialog secondary-area is-collapsed" id="secondaryArea" aria-labelledby="panelTitle">
       <header class="dialog-heading">
         <svg class="dialog-sky" viewBox="0 0 252 40" preserveAspectRatio="xMaxYMax meet" aria-hidden="true" shape-rendering="crispEdges">
@@ -214,6 +215,7 @@
               <button class="info-tab-button" type="button" data-info-tab="bestiary" data-title="冒险图鉴" role="tab" id="tab-bestiary" aria-controls="page-bestiary" aria-selected="false"><span data-guide-icon="book" aria-hidden="true"></span>图鉴</button>
               <button class="info-tab-button" type="button" data-info-tab="photo" data-title="装备指南" role="tab" id="tab-photo" aria-controls="page-photo" aria-selected="false"><span data-guide-icon="armor" aria-hidden="true"></span>装备</button>
               <button class="info-tab-button" type="button" data-info-tab="battle" data-title="战斗规则" role="tab" id="tab-battle" aria-controls="page-battle" aria-selected="false"><span data-guide-icon="sword" aria-hidden="true"></span>战斗</button>
+              <button class="info-tab-button" type="button" data-info-tab="achievements" data-title="成就册" role="tab" id="tab-achievements" aria-controls="page-achievements" aria-selected="false"><span data-guide-icon="crown" aria-hidden="true"></span>成就</button>
               <button class="info-tab-button" type="button" data-info-tab="stats" data-title="全站统计" role="tab" id="tab-stats" aria-controls="page-stats" aria-selected="false"><span data-guide-icon="goblet" aria-hidden="true"></span>统计</button>
               <button class="info-tab-button" type="button" data-info-tab="about" data-title="关于作者" role="tab" id="tab-about" aria-controls="page-about" aria-selected="true"><span data-guide-icon="drawing" aria-hidden="true"></span>作者</button>
           </div>
@@ -235,7 +237,7 @@
                 <span class="guide-icon" data-guide-icon="drawing" aria-hidden="true"></span><div><h3>画图</h3><p>只画日用品和小玩意。想要护盾？试试锅盖。想提速？画台小风扇。直接画武器不收，能继续改画，不扣画布。</p></div>
               </article>
               <article class="guide-row">
-                <span class="guide-icon" data-guide-icon="random" aria-hidden="true"></span><div><h3>祈愿</h3><p>不用 API。花一颗星，三件装备选一件。三件同品级、同分值，要么都有词条，要么都没有。</p></div>
+                <span class="guide-icon" data-guide-icon="random" aria-hidden="true"></span><div><h3>祈愿</h3><p>不用 API。花一颗星，三件同品级、同分值的装备选一件。纯属性装备把分值全用在基础属性上。</p></div>
               </article>
               <p class="guide-tip">随时点左上角的勇者名切换模式。还剩 2 卷胶卷，切到祈愿就有 2 颗星。</p>
             </section>
@@ -244,7 +246,7 @@
                 <span class="guide-icon" data-guide-icon="armor" aria-hidden="true"></span><div><h3>能同时用两把剑吗？</h3><p>能。十个格子里的装备一起生效。点一下看属性，再点一下看大图。</p></div>
               </article>
               <article class="guide-row">
-                <span class="guide-icon" data-guide-icon="amulet" aria-hidden="true"></span><div><h3>同名词条只算一次</h3><p>两件装备都有「反伤」，只算格子靠前的那一件。两件装备加的攻击、防御等基础属性照常相加。</p></div>
+                <span class="guide-icon" data-guide-icon="amulet" aria-hidden="true"></span><div><h3>同名词条只算一次</h3><p>两件都有「磨锋」，只有格子靠前的那件生效并累计击杀。分解后，另一件按自己的进度接替。「磨锋」和「战意」能一起生效。装备的基础属性照常相加。</p></div>
               </article>
               <article class="guide-row">
                 <span class="guide-icon" data-guide-icon="lantern" aria-hidden="true"></span><div><h3>词条怎么看？</h3><p>稀有及以上的装备才有机会带特殊词条。有倒计时的词条，每场开战都会重新计数。点「图鉴」里的「词条」可以查到具体效果。</p></div>
@@ -327,6 +329,13 @@
                 <img class="guide-icon" src="./assets/npcs/princess.png" alt=""><div><h3>塔顶的两种结局</h3><p>打败第 40 层的魔王就能通关。想看真结局，记得先去最后一处隐藏层救出公主。</p></div>
               </article>
             </section>
+          </div>
+          <div class="info-page" data-info-page="achievements" id="page-achievements" role="tabpanel" aria-labelledby="tab-achievements" hidden>
+            <div id="medalSummary" aria-label="成就进度与塔史边框"></div>
+            <nav id="medalGroups" class="guide-index" aria-label="成就分类"></nav>
+            <p id="medalTip" hidden>至少获得一件装备。只看实际入手的来源，切换模式、预览和取消都不影响。混用后再分解也算混用。</p>
+            <div id="medalList"></div>
+            <p class="medal-help">挑战在一局内完成。战败也保留已达成的成就。称号和边框保存在本机浏览器，可在塔史分享图中选用。</p>
           </div>
           <div class="info-page" data-info-page="stats" id="page-stats" role="tabpanel" aria-labelledby="tab-stats" hidden>
             <div id="globalStatsPanel" class="global-stats-panel"></div>
@@ -513,7 +522,7 @@
         <img id="resetHero" alt="" width="58" height="58">
         <div>
           <h2 id="resetTitle">要重开这一局吗？</h2>
-          <p id="resetMessage">本局进度、装备图和塔史将被清空。</p>
+          <p id="resetMessage">本局进度、装备图和塔史将被清空。已获得的成就、称号和边框会保留。</p>
         </div>
       </div>
       <form method="dialog" class="reset-actions">
@@ -527,6 +536,10 @@
         <h2 id="shareTitle">塔史分享图</h2>
         <button type="submit" class="dialog-close" aria-label="返回塔史" autofocus><svg class="panel-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
       </form>
+      <div class="share-decoration">
+        <label>称号<select id="shareMedal"></select></label>
+        <label>边框<select id="shareRim"></select></label>
+      </div>
       <div class="share-paper"><img id="sharePreview" alt="本次将保存的塔史分享图"></div>
       <p id="shareStatus" role="status"></p>
       <div class="share-actions">
@@ -631,8 +644,9 @@
     </div>
 
     <script defer src="./pixel-art.js?v=20261229a"></script>
-    <script defer src="./battle.js?v=20270101a"></script>
+    <script defer src="./battle.js?v=20270101b"></script>
     <script defer src="./combat-review.js?v=20261230a"></script>
-    <script defer src="./app.js?v=20270101e"></script>
+    <script defer src="./achievements.js?v=20270101a"></script>
+    <script defer src="./app.js?v=20270101g"></script>
   </body>
 </html>

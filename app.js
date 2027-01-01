@@ -1,6 +1,7 @@
 const STORAGE_KEYS = {
   config: "photoHero.config",
   save: "photoHero.save",
+  achievements: "photoHero.achievements",
   statsVisitor: "photoHero.stats.visitor",
   statsLastUvDate: "photoHero.stats.lastUvDate",
   statsGameRuns: "photoHero.stats.gameRuns",
@@ -1101,6 +1102,7 @@ const state = {
   battleReports: [],
   battleReportSeq: 0,
   runKills: { total: 0, bosses: 0 },
+  achievements: heroAchievements.freshRun(),
   currentBattle: null,
   battleSnapshot: null,
   infoMode: "item",
@@ -1235,6 +1237,7 @@ async function bootstrapGame() {
   }
 
   loadConfig();
+  heroAchievements.readDates();
   loadSave();
   ensureEncounter();
   ensureInitialFloorNarrative();
@@ -3551,6 +3554,7 @@ function downloadCareerSummaryImage() {
       if (dialog.open && key === generation) status.textContent = "分享图生成失败，关闭后可重新尝试。";
     }
   };
+  heroAchievements.prepareShare(refresh);
   toggle.onchange = refresh;
   save.onclick = async () => {
     if (!image || save.disabled || !dialog.open) return;
@@ -3566,6 +3570,7 @@ function downloadCareerSummaryImage() {
     image = "";
     preview.removeAttribute("src");
     toggle.onchange = null;
+    byId("shareMedal").onchange = byId("shareRim").onchange = null;
     save.onclick = null;
   }, { once: true });
   dialog.showModal();
@@ -3729,7 +3734,7 @@ async function loadCareerIcon(key) {
 }
 
 // 导出复用塔门的像素楼群。先按游戏原网格绘制，再做无平滑放大。
-function paintCareerSky(ctx, width, height, defeat, dawn) {
+function paintCareerSky(ctx, width, height, defeat, dawn, hasTitle) {
   const sky = ctx.createRadialGradient(width * .77, height * .69, 0, width * .77, height * .69, width * .81);
   sky.addColorStop(0, defeat ? "#b64b5d" : dawn ? "#ffce7a" : "#6660b7");
   sky.addColorStop(.32, defeat ? "#592951" : dawn ? "#915a82" : "#353470");
@@ -3746,7 +3751,7 @@ function paintCareerSky(ctx, width, height, defeat, dawn) {
     art.fillRect(x, y, 1, 1);
   }
   art.save();
-  art.translate(183, 7);
+  art.translate(hasTitle ? 211 : 183, hasTitle ? 15 : 7);
   art.fillStyle = defeat ? "#f6ae93" : "#ffeca1";
   art.fill(new Path2D(dawn
     ? "M7 3h6v1h2v2h2v8h-2v2h-2v1H7v-1H5v-2H3V6h2V4h2z"
@@ -3790,11 +3795,13 @@ async function makeCareerSummaryImage(summary, snapshot, { hidePictures = false 
   const dawn = !defeat && snapshot.trueEnding;
   const mode = normalizeHeroMode(snapshot.playMode || state.playMode);
   const milestones = getCareerMilestoneStats(snapshot);
+  const honors = heroAchievements.style();
+  const honorsHeight = heroAchievements.sectionHeight(honors.names);
   const items = (snapshot.allItems || snapshot.topItems || []).slice(0, equipmentVisibleSlots);
   const rows = Math.ceil(items.length / 5);
   ctx.font = "500 17px" + font;
   const paragraphs = parsed.paragraphs.map(text => layoutCareerParagraph(ctx, text, bodyWidth - 5));
-  const galleryY = 333 + paragraphs.reduce((sum, p) => sum + p.length * 32 + 11, 0);
+  const galleryY = 333 + honorsHeight + paragraphs.reduce((sum, p) => sum + p.length * 32 + 11, 0);
   const height = galleryY + (rows ? rows * 116 : 48) + 88;
   const scale = Math.min(3, 4092 / height);
   canvas.width = Math.round(width * scale);
@@ -3811,12 +3818,13 @@ async function makeCareerSummaryImage(summary, snapshot, { hidePictures = false 
   body.addColorStop(1, "#1a1c46");
   ctx.fillStyle = body;
   ctx.fillRect(0, 0, width, height);
-  paintCareerSky(ctx, width, 222, defeat, dawn);
+  paintCareerSky(ctx, width, 222, defeat, dawn, Boolean(honors.title));
   const accent = defeat ? "#ffb695" : "#ffdf82";
   const [emblem, crown] = await Promise.all([loadCareerIcon(mode), loadCareerIcon("crown")]);
   ctx.drawImage(emblem, margin, 26, 26, 26);
   label("图片勇者", 69, 46, "800 15px", "#fff3c1");
   label(`│  ${getGameTitle(mode)} · ${snapshot.formLabel}`, 141, 46, "600 13px", "#d8e4ff", 214);
+  heroAchievements.paintTitle(ctx, honors.title, label, crown);
   ctx.save();
   ctx.shadowColor = "#16163e";
   ctx.shadowOffsetY = 3 * scale;
@@ -3846,7 +3854,8 @@ async function makeCareerSummaryImage(summary, snapshot, { hidePictures = false 
   ctx.textAlign = "center";
   label(formatCareerAbilityLine(snapshot), width / 2, 314, "500 13px", "#c8d4f5");
   ctx.textAlign = "left";
-  let y = 352;
+  heroAchievements.paintNew(ctx, honors.names, label);
+  let y = 352 + honorsHeight;
   for (const paragraph of paragraphs) {
     for (const line of paragraph) {
       label(line, margin, y, "500 17px", "#f0f5ff");
@@ -3908,6 +3917,7 @@ async function makeCareerSummaryImage(summary, snapshot, { hidePictures = false 
   });
   ctx.textAlign = "center";
   label(`—　图片勇者　·　${defeat ? "旧塔残页" : "塔顶留念"}　—`, width / 2, height - 21, "500 12px", "#a3b9ec");
+  heroAchievements.paintFrame(ctx, width, height, honors.frame);
   return canvas.toDataURL("image/png");
 }
 
@@ -4066,6 +4076,7 @@ function setInfoTab(tabId) {
   els.secondaryArea.dataset.info = target;
   els.panelContent.scrollTop = 0;
   if (target === "bestiary") renderMonsterBestiary();
+  if (target === "achievements") heroAchievements.renderBook();
   if (target === "stats") renderGlobalStatsPanel();
   if (target === "battle" && !byId("demoOrder").childElementCount) renderOrderDemo();
 }
@@ -6977,6 +6988,7 @@ function replaceInventoryItemAt(slotIndex, item, message) {
   const metric = getEquipmentStatsMetric(fullItem);
   if (metric) recordGlobalGameMetric(metric, 1);
   if (normalizeHeroMode(fullItem.sourceMode) !== "random") recordGlobalAppraisalPlayer();
+  heroAchievements.equipment(fullItem);
   saveGame();
   render();
   return true;
@@ -7210,6 +7222,7 @@ function addInventoryItem(item, message, preferredSlotIndex = getSelectedSlotInd
   addLog(message);
   addBattleEvent(message, "item");
   playSoundEffect("appraisalSuccess");
+  heroAchievements.equipment(item);
   saveGame();
   render();
   return true;
@@ -7409,10 +7422,9 @@ const wishItemDescriptions = {
   秘钥: "钥匙上拴着一块木牌，上面只写了个问号。",
 };
 
-// 第一件沿用原版抽取。之后只重新分配同一份分值，整组三件统一有无词条。
-function rollWishOption(first = null, fallbackType = null) {
-  const pick = fallbackType ? entries => entries[0] : pickRandomEntry;
-  const archetype = fallbackType || pick(randomEquipmentArchetypes);
+// 第一件决定整组分值和初始词条判定，后两件先照常分配。
+function rollWishOption(first = null, pick = pickRandomEntry, type = null) {
+  const archetype = type || pick(randomEquipmentArchetypes);
   const noun = pick(archetype.nouns);
   const itemName = pick(archetype.prefixes) + noun;
   const value = first?.value ?? randomIntInclusive(getPhotoValueMin(), getPhotoValueMax());
@@ -7432,6 +7444,46 @@ function wishSignature(option) {
   return [...statOrder.map(key => option.stats[key]), ...option.specialEffects].join("|");
 }
 
+function canMixWishOptions(value) {
+  // 12～16 分的词条装备最多剩 4 分，连 1 点攻击也分不出来。
+  return value >= photoSpecialEffectValue && value - photoSpecialEffectValue < statValueWeights.attack;
+}
+
+function diversifyWishOptions(options, pick = pickRandomEntry) {
+  const [first, second, third] = options;
+  const sameStats = item => statOrder.every(key => item.stats[key] === first.stats[key]);
+  if (!third || !first.specialEffects.length || !sameStats(second) || !sameStats(third)) return options;
+
+  const mixed = canMixWishOptions(first.value);
+  const keptEffects = [first.specialEffects[0], second.specialEffects[0]];
+  let different;
+  // 剩余分值够分 1 点护盾时，才可能有第二种基础属性组合。
+  if (first.value - photoSpecialEffectValue >= statValueWeights.shield) {
+    for (let i = 0; i < 120; i++) {
+      const item = rollWishOption(first, pick);
+      if (!sameStats(item) && !keptEffects.includes(item.specialEffects[0])) {
+        different = item;
+        break;
+      }
+    }
+    // 连续抽到重复项时，按装备类型找一个不依赖指定属性的不同词条。
+    if (!different) {
+      for (const type of randomEquipmentArchetypes) {
+        const specials = type.specials.filter(key => !keptEffects.includes(key) && !getRandomSpecialRequiredStat(key));
+        if (!specials.length) continue;
+        const item = rollWishOption(first, entries => entries[0], { ...type, specials });
+        if (!sameStats(item)) {
+          different = item;
+          break;
+        }
+      }
+    }
+  }
+  if (!mixed) return [first, second, different || third];
+  const pure = rollWishOption({ value: first.value, specialEffects: [] }, pick);
+  return [first, different || second, pure];
+}
+
 function createWishOptions() {
   const options = [];
   const seen = new Set();
@@ -7445,9 +7497,9 @@ function createWishOptions() {
   // 极端情况下随机源反复给出相同结果，按不同装备类型补齐。
   for (const type of randomEquipmentArchetypes) {
     if (options.length === 3) break;
-    offer(rollWishOption(options[0], type));
+    offer(rollWishOption(options[0], entries => entries[0], type));
   }
-  return options;
+  return diversifyWishOptions(options);
 }
 
 function restoreWishOptions(saved) {
@@ -7464,10 +7516,19 @@ function restoreWishOptions(saved) {
     const value = calculateItemScore(stats, specialEffects);
     if (value !== raw.value || value < getPhotoValueMin() || value > getPhotoValueMax()
         || specialEffects.length > 1 || specialEffects.some(key => !type.specials.includes(key))
-        || (options.length && (options[0].value !== value || options[0].specialEffects.length !== specialEffects.length))) return null;
+        || (options.length && options[0].value !== value)) return null;
     options.push({ itemName: raw.itemName, subjectName: raw.subjectName, value, stats, specialEffects });
   }
-  return new Set(options.map(wishSignature)).size === 3 ? options : null;
+  if (new Set(options.map(wishSignature)).size !== 3) return null;
+  const effects = options.flatMap(item => item.specialEffects);
+  const value = options[0].value;
+  if (effects.length === 1 || (effects.length === 2 && (!canMixWishOptions(value) || effects[0] === effects[1]))) return null;
+  if (!effects.length && specialEffectChances[getItemQuality(value).key] === 100) return null;
+
+  // 旧存档可能留下三件基础属性相同的候选。只针对这组确定性地调整，刷新不能重抽。
+  const seed = fnv1aHash(JSON.stringify(options));
+  let draw = 0;
+  return diversifyWishOptions(options, entries => entries[hashIndex(`${seed}:${draw++}`, entries.length)]);
 }
 
 // 确认选择后才生成物品图和标识。未选的装备不会占用背包或存档里的图片空间。
@@ -7521,7 +7582,8 @@ function wishForRandomEquipment(original = null) {
       addUiText(current, "span", "", formatSpecialEffectText(instance.effect, instance.state));
     }
   }
-  els.wishChoices.replaceChildren(...state.wishOptions.map((option, i) => makeWishCard(option, i, slot)));
+  const hasSpecial = state.wishOptions.some(option => option.specialEffects.length);
+  els.wishChoices.replaceChildren(...state.wishOptions.map((option, i) => makeWishCard(option, i, slot, hasSpecial)));
   els.wishConfirm.disabled = true;
   els.wishConfirm.textContent = `${original ? "确认替换" : "确认穿上"} −${formatFilmAmount(cost)}`;
   els.wishDialog.showModal();
@@ -7530,7 +7592,7 @@ function wishForRandomEquipment(original = null) {
   return true;
 }
 
-function makeWishCard(option, index, slot) {
+function makeWishCard(option, index, slot, hasSpecial) {
   const button = document.createElement("button");
   const quality = getItemQuality(option.value);
   button.type = "button";
@@ -7547,6 +7609,9 @@ function makeWishCard(option, index, slot) {
       const value = option.stats[key];
       if (value) addUiText(line, "span", "", `${statLabels[key]} +${value}`);
     }
+  }
+  if (hasSpecial && !option.specialEffects.length) {
+    addUiText(button, "span", "wish-pure", "纯属性 · 无词条");
   }
   for (const key of option.specialEffects) {
     const effect = photoSpecialEffectMap.get(key);
@@ -8273,6 +8338,7 @@ function ensureCurrentBattle(activeIds, forecast) {
     id: makeId("battle"),
     type: "battle",
     battleId,
+    feats: heroAchievements.freshBattle(),
     floor: state.floor,
     monsterName: enemies.map((enemy) => enemy.name).join("、"),
     startHp: state.player.hp,
@@ -8329,6 +8395,7 @@ function finishCurrentBattle(result) {
   state.activeEnemyIds = [];
   state.battleClock = null;
   resetBattleSpecial();
+  heroAchievements.settle(report);
   if (showPostKillHint) {
     state.tutorial.postKillHintShown = true;
     const supplyHint = getHeroFormLevelConfig().noFilmDrop
@@ -8520,6 +8587,7 @@ function chooseBossReward(index) {
   const option = state.bossReward.options?.[index];
   if (!option) return;
   const text = applyBossReward(option);
+  heroAchievements.check();
   const floor = state.bossReward.floor;
   state.bossReward = null;
   state.pendingFloorAdvance = false;
@@ -8850,6 +8918,7 @@ function enterTowerFromIntro() {
   state.enemyFlipEncounterId = state.encounterId;
   applyFloorShield();
   focusInitialPhotoSlotAfterTowerEntry();
+  heroAchievements.check();
   addBattleEvent(`${getIntroResourceBundleText()}在石台上亮起，塔门缓缓向内打开。${getGameTitle()}踏上第 1 层。`, "item");
   addFloorNarrative(state.floor);
   playSoundEffect("nextFloor");
@@ -9459,6 +9528,7 @@ function completeGame(battle) {
   if (state.gameClear || !battleDefeatedDemon(battle) || isPlayerDefeated()) return;
   const wasClear = state.gameClear;
   state.gameClear = true;
+  heroAchievements.finish();
   state.bossReward = null;
   state.pendingFloorAdvance = false;
   state.enemies = [];
@@ -10858,6 +10928,7 @@ function requestResetGame() {
 
 function resetGame() {
   clearRetreatGuard();
+  heroAchievements.closeToast();
   els.wishDialog.close();
   state.wishOptions = null;
   wishSelection = null;
@@ -10892,6 +10963,7 @@ function resetGame() {
   state.battleReports = [];
   state.battleReportSeq = 0;
   state.runKills = { total: 0, bosses: 0 };
+  state.achievements = heroAchievements.freshRun();
   state.currentBattle = null;
   state.battleSnapshot = null;
   state.infoMode = "item";
@@ -10966,6 +11038,7 @@ function setHeroForm(formId) {
   adjustHeroResourcesAfterStatChange(oldStats, newStats, oldShield);
   syncShieldAfterEquipmentChange(oldStats.shield, newStats.shield, oldShield);
   formGridRendered = false;
+  heroAchievements.check();
   saveGame();
   render();
 }
@@ -11120,6 +11193,7 @@ function dismantleSelectedItem() {
   setBusy("");
   addBattleEvent(`分解 ${formatItemDisplayName(removed)}，返还${getResourceName()} +${formatFilmAmount(returnedFilm)}。`, "item");
   playSoundEffect("dismantle");
+  heroAchievements.check();
   saveGame();
   render();
   return true;
@@ -15306,7 +15380,7 @@ function renderCareerSummaryPanel() {
   const summary = state.careerSummary || buildLocalCareerSummary();
   const outcome = getCareerSummaryOutcome(summary);
   const snapshot = summary.snapshot || buildCareerSnapshot(outcome);
-  const summaryKey = `${snapshot.playMode || state.playMode}:${getCareerSummaryAutoScrollKey(summary)}`;
+  const summaryKey = `${snapshot.playMode || state.playMode}:${getCareerSummaryAutoScrollKey(summary)}:${state.achievements.title}`;
   const summaryChanged = careerSummaryRenderedKey !== summaryKey;
   careerSummaryRenderedKey = summaryKey;
   const previousScrollTop = els.equipmentDetailBody?.scrollTop || 0;
@@ -15355,18 +15429,20 @@ function renderCareerSummaryCard(summary, snapshot) {
     ? `${snapshot.formLabel} · 击败 ${snapshot.killCount} 只怪物`
     : `${snapshot.formLabel} · 剩余${getResourceName(snapshot.playMode)} ${snapshot.film}`;
   const milestones = getCareerMilestoneStats(snapshot);
+  const honors = heroAchievements.summaryMarkup();
   return `
     <section class="career-card is-${escapeHtml(outcome)}" aria-label="${isDefeat ? "战败结局卡" : "通关结局卡"}">
       <div class="career-card-head">
         <span>${escapeHtml(eyebrow)}</span>
         <strong>${escapeHtml(parsedSummary.title)}</strong>
-        <em>${escapeHtml(subline)}</em>
+        <em>${escapeHtml(subline)}${honors.badge}</em>
       </div>
       <div class="career-card-stats">
         ${milestones.entries.map((entry) => `<span data-perfect="${entry.perfect}">${escapeHtml(entry.label)} ${entry.count}/${entry.target}</span>`).join("")}
       </div>
       ${milestones.allPerfect ? '<div class="career-card-milestone" data-perfect="true">四项圆满</div>' : ""}
       <div class="career-card-ability">${escapeHtml(formatCareerAbilityLine(snapshot))}</div>
+      ${honors.gained}
       <div class="career-card-body">${paragraphs || (isDefeat ? `<p>${escapeHtml(modeText("旧账停在这一页，塔里仍记得照片勇者倒下前留下的影子。"))}</p>` : `<p>${escapeHtml(modeText("多年以后，塔中仍流传着照片勇者登顶的旧闻。"))}</p>`)}</div>
       <h4>${isDefeat ? "遗落在塔中的装备" : "塔史记名装备"}</h4>
       <ul class="career-card-items">${topItems}</ul>
@@ -16235,6 +16311,7 @@ function saveGame() {
     battleReports: state.battleReports,
     battleReportSeq: state.battleReportSeq,
     runKills: state.runKills,
+    achievements: state.achievements,
     pendingFloorAdvance: state.pendingFloorAdvance && !state.bossReward,
     currentBattle: state.currentBattle,
     battleSnapshot: packBattleSnapshot(state.battleSnapshot, state.inventory),
@@ -16252,6 +16329,7 @@ function saveGame() {
   };
   const json = JSON.stringify(save);
   try {
+    heroAchievements.flush();
     localStorage.setItem(STORAGE_KEYS.save, json);
     els.saveWarning.hidden = true;
     return true;
@@ -16321,6 +16399,7 @@ function loadSave() {
   state.battleSnapshot = state.currentBattle ? normalizeBattleSnapshot(unpackBattleSnapshot(save.battleSnapshot, save.inventory || [])) : null;
   state.careerSummary = normalizeCareerSummary(save.careerSummary);
   state.tutorial = normalizeTutorialState(save.tutorial);
+  heroAchievements.restore(save);
   // 旧版已选过补给的玩家直接回到塔门，保留原来的选择。
   if (isIntroFloor() && getIntroRewardSelection().length) state.tutorial.startModeChosen = true;
   state.infoMode = save.infoMode === "career" && state.careerSummary ? "career" : save.infoMode === "log" ? "log" : "item";
@@ -16337,6 +16416,8 @@ function loadSave() {
   if (save.pendingFloorAdvance && !state.currentBattle && !state.bossReward && !state.gameClear
       && !isPlayerDefeated() && !isIntroFloor()) {
     advanceFloor();
+    saveGame();
+  } else if (!save.achievements && state.achievements.gained.length) {
     saveGame();
   }
 }
@@ -16470,6 +16551,7 @@ function normalizeCurrentBattle(battle) {
   return {
     id: typeof battle.id === "string" ? battle.id : makeId("battle"),
     type: "battle",
+    feats: heroAchievements.restoreBattle(battle.feats),
     battleId: typeof battle.battleId === "string" ? battle.battleId : `${state.floor}:${activeIds.join("|")}`,
     floor: Number.isFinite(battle.floor) ? battle.floor : state.floor,
     monsterName: typeof battle.monsterName === "string" && battle.monsterName ? battle.monsterName : names || "敌人",

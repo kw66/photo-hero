@@ -310,6 +310,7 @@ module.exports = async function checkAppraisal(page) {
         await analyzePhoto();
         check(!state.lootError.includes("offline-secret") && state.lastPhoto === source && getFilmCount() === 3, "服务失败提示");
       }
+      check(!state.achievements.modes.length && !state.achievements.firstId,"失败的鉴定不能占用首件记录");
       check(fleeCurrentFloor() && state.floor === 2,"失败后可以继续登塔");
       const pending = document.querySelector(".equipment-slot.is-pending");
       check(pending && !pending.disabled,"失败后要能找回原图");
@@ -326,6 +327,7 @@ module.exports = async function checkAppraisal(page) {
         state.inventory[0].fullImage === source && state.inventory[0].sourceMode === "photo","裁剪图与本地原图");
       check(!state.lastPhoto && getFilmCount() === 2,"仅成功扣一次");
       const id = state.inventory[0].id;
+      check(state.achievements.firstId === id && state.achievements.modes.join() === "photo", "成功鉴定才记录照片来源");
       const cost = getReappraisalFilmCost(state.inventory[0]);
       status = 503;
       await reappraiseSelectedItem();
@@ -333,6 +335,7 @@ module.exports = async function checkAppraisal(page) {
       status = 200;
       await reappraiseSelectedItem();
       check(state.inventory[0].id !== id && state.inventory.filter(Boolean).length === 1 && getFilmCount() === normalizeFilmAmount(2-cost),"重鉴定重复拦截或扣错差价");
+      check(state.achievements.firstId === id && state.achievements.modes.join() === "photo","重鉴定不能改写本局第一件装备");
       check(sent.messages.at(-1).content.find(p => p.type === "image_url").image_url.url === imageSent,"重鉴定泄露圈定区外影像");
       check(findCurrentPhotoDuplicate(makePhotoDuplicateKey(imageSent),makePhotoDuplicateKey(source),state.inventory[0].cropRect,"photo")?.id === state.inventory[0].id,
         "重鉴定后仍要识别同图和相同选区");
