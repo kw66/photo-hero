@@ -15,6 +15,8 @@ module.exports = async function checkBattleUi(page) {
     try {
       Math.random = () => ((n = (Math.imul(n, 1664525) + 1013904223) >>> 0) / 4294967296);
       wishForRandomEquipment();
+      els.wishChoices.firstElementChild.click();
+      els.wishConfirm.click();
     } finally {
       Math.random = previous;
     }
@@ -106,6 +108,18 @@ module.exports = async function checkBattleUi(page) {
   assert.deepEqual(await read(() => [state.floor,!!state.currentBattle,els.fleeBtn.getAttribute("aria-disabled")]),[1,false,"true"]);
   await page.waitForFunction(() => !els.fleeBtn.hasAttribute("aria-disabled"));
   await read(() => { enterHiddenLayer(4,31); render(); });
+  const rescueState = () => read(() => [
+    Array.from(els.enemyField.children, card => card.querySelector(".selection-badge")?.textContent),
+    els.attackBtn.textContent, Boolean(state.currentBattle || state.battleStartTimer),
+  ]);
+  await page.locator("#enemyField .enemy-select-card").last().press("Enter");
+  assert.deepEqual(await rescueState(), [["2","✓","1"],"解救",false]);
+  assert.ok(await read(() => document.activeElement === els.enemyField.lastElementChild));
+  await page.reload();
+  await page.waitForSelector("body:not(.is-booting)");
+  assert.deepEqual(await rescueState(), [["2","✓","1"],"解救",false]);
+  await click("#enemyField .is-npc-card");
+  assert.deepEqual(await rescueState(), [["1","✓","2"],"解救",false]);
   await click("#fleeBtn");
   assert.match(await page.innerText("#leaveWarning"),/真结局/);
   await page.keyboard.press("Escape");
@@ -126,7 +140,7 @@ module.exports = async function checkBattleUi(page) {
   assert.equal(await page.innerText("#attackBtn"), "领取 +1.4");
   await click("#attackBtn");
   assert.equal(await read(() => getFilmCount()),4.1);
-  console.log("ok  撤退连点保护、放弃救援前确认和奖励取整预览");
+  console.log("ok  撤退连点保护、救援全选换序与读档、放弃救援前确认和奖励取整预览");
 
   await read(() => {
     resetGame();

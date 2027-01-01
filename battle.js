@@ -1049,7 +1049,7 @@ function createBattleEngine(state, effects = {}) {
       def: state.player.baseDef + (bonus.defense || 0),
       speed: state.player.baseSpeed + (bonus.speed || 0),
       regen,
-      shield: state.player.baseShield + (bonus.shield || 0),
+      shield: Math.max(0, state.player.baseShield + (bonus.shield || 0)),
       lifesteal,
     };
   }

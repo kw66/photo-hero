@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#0c1033">
     <title>图片勇者</title>
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='88'>📷</text></svg>">
-    <link rel="stylesheet" href="./styles.css?v=20261230a">
+    <link rel="stylesheet" href="./styles.css?v=20270101d">
   </head>
   <body class="is-booting">
     <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
@@ -56,7 +56,42 @@
     <main class="app-shell">
       <section class="game-panel" aria-label="勇者游戏面板">
         <p class="save-warning" role="alert" id="saveWarning" hidden></p>
-        <div class="game-board">
+        <section class="mode-start" id="modeStart" aria-labelledby="modeStartTitle" hidden>
+          <img class="mode-cover" src="./docs/game-cover.webp" width="1586" height="992" alt="图片勇者，随手一拍，万物皆可神装！">
+          <div class="mode-menu">
+            <header>
+              <h1 id="modeStartTitle">选择开局模式<small>点选后前往塔门</small></h1>
+              <p>点左上角的<strong>勇者名 ⇄</strong> 随时切换，保留装备和补给。</p>
+            </header>
+            <button type="button" data-start-mode="random">
+              <span data-guide-icon="random" aria-hidden="true"></span>
+              <span><strong>祈愿勇者</strong><b>无需 API</b>
+                <span>花 1 颗星，同品级装备三选一。</span>
+              </span>
+            </button>
+            <button type="button" data-start-mode="photo">
+              <span data-guide-icon="photo" aria-hidden="true"></span>
+              <span><strong>照片勇者</strong><b>需识图 API</b>
+                <span>拍照或上传图片，由 AI 鉴定成装备。</span>
+              </span>
+            </button>
+            <button type="button" data-start-mode="drawing">
+              <span data-guide-icon="drawing" aria-hidden="true"></span>
+              <span><strong>画图勇者</strong><b>需识图 API</b>
+                <span>画件日用品或小玩意，让 AI 鉴定。不能直接画武器。</span>
+              </span>
+            </button>
+            <p class="mode-api-tip">鉴定照片或画作前，请在「鉴定台」<span>填写自己的 API Key，</span>或选择本地模型。</p>
+          </div>
+          <aside class="mode-form-tip">
+            <div aria-hidden="true"><img src="./assets/heroes/form-hp.png" alt="">⇄<img src="./assets/heroes/form-attack.png" alt=""></div>
+            <div>
+              <h2>进塔后，战前点头像变身</h2>
+              <p>生命形态击杀回血，攻击形态攻高防低。<br>每击败一只怪，当前形态经验 +1，<span>满 10 点战后进化。</span></p>
+            </div>
+          </aside>
+        </section>
+        <div class="game-board" id="gameBoard">
           <section class="hero-zone" aria-label="勇者属性、装备和战斗">
             <div class="zone-head hero-head">
               <div class="panel-tools" aria-label="面板工具">
@@ -71,7 +106,7 @@
             <img class="tower-cover" src="./docs/game-cover.webp" width="1586" height="992" alt="图片勇者，随手一拍，万物皆可神装！" fetchpriority="high">
             <div class="hero-summary">
               <button class="hero-form-card" type="button" aria-haspopup="dialog" aria-controls="secondaryArea" data-panel-target="forms" aria-pressed="false" aria-label="切换角色形态">
-                <b class="hero-switch-badge" aria-hidden="true">切换</b>
+                <b class="hero-switch-badge" aria-hidden="true">变身</b>
                 <img id="heroAvatarImage" src="./assets/heroes/form-hp.png" alt="勇者形态">
                 <span data-form-label>生命形态</span>
               </button>
@@ -192,17 +227,17 @@
               <button type="button" aria-controls="photo-2" aria-pressed="false">分解与重鉴</button>
             </nav>
             <section class="guide-body" tabindex="0" id="photo-0" aria-label="获取装备">
-              <p class="guide-lead">塔门口点「全部选择」，带上三份补给。进塔后，点左上角的勇者名字切换玩法，再点空装备格。</p>
+              <p class="guide-lead">选好模式，点「全部选择」领三份补给。进塔后点空装备格。照片和画作需先在「鉴定台」设置识图 API 或本地模型。</p>
               <article class="guide-row">
                 <span class="guide-icon" data-guide-icon="photo" aria-hidden="true"></span><div><h3>拍照</h3><p>试试拍桌上的杯子。镜头里还有别的东西，就点「圈定主体」把杯子框起来，再点「鉴定」。电脑上也能拖图或粘贴。</p></div>
               </article>
               <article class="guide-row">
-                <span class="guide-icon" data-guide-icon="drawing" aria-hidden="true"></span><div><h3>画图</h3><p>画把伞，记得画上弯柄。画错可以撤销，放入装备格后还能继续画。写在旁边的字不算。</p></div>
+                <span class="guide-icon" data-guide-icon="drawing" aria-hidden="true"></span><div><h3>画图</h3><p>只画日用品和小玩意。想要护盾？试试锅盖。想提速？画台小风扇。直接画武器不收，能继续改画，不扣画布。</p></div>
               </article>
               <article class="guide-row">
-                <span class="guide-icon" data-guide-icon="random" aria-hidden="true"></span><div><h3>祈愿</h3><p>不用设置鉴定台。点「祈愿」，花一颗星就能抽到一件装备，直接穿上。</p></div>
+                <span class="guide-icon" data-guide-icon="random" aria-hidden="true"></span><div><h3>祈愿</h3><p>不用 API。花一颗星，三件装备选一件。三件同品级、同分值，要么都有词条，要么都没有。</p></div>
               </article>
-              <p class="guide-tip">三种玩法共用补给。还剩 2 卷胶卷，切到祈愿就有 2 颗星。</p>
+              <p class="guide-tip">随时点左上角的勇者名切换模式。还剩 2 卷胶卷，切到祈愿就有 2 颗星。</p>
             </section>
             <section class="guide-body" tabindex="0" id="photo-1" aria-label="穿戴与词条" hidden>
               <article class="guide-row">
@@ -227,7 +262,7 @@
                 <tbody id="guideCosts"></tbody>
               </table>
               <article class="guide-row">
-                <span class="guide-icon" data-guide-icon="compass" aria-hidden="true"></span><div><h3>重鉴定</h3><p>照片和画作点「重鉴定」，用原图或上次的选区。祈愿装备点「重抽」换一件。都只补差价，失败保留旧装备。</p></div>
+                <span class="guide-icon" data-guide-icon="compass" aria-hidden="true"></span><div><h3>重鉴定</h3><p>照片和画作点「重鉴定」，用原图或上次的选区。祈愿装备点「重抽」三选一。都只补差价，换装成功前保留原装备。</p></div>
               </article>
             </section>
           </div>
@@ -259,7 +294,7 @@
             </section>
             <section class="guide-body" tabindex="0" id="battle-1" aria-label="回合与掉落" hidden>
               <div class="round-strip" id="guideLimits" aria-label="普通层回合上限"></div>
-              <p class="guide-tip">打满回合，剩下的怪会逃走，补给照收。战斗可加速到 ×8，也能点「立即结算」跳过动画，胜负照算。</p>
+              <p class="guide-tip">打满回合，剩下的怪会逃走，补给照收。倍速最高 ×8。开战后，「战斗」会变成「立即结算」，点它跳过动画，胜负照算。</p>
               <article class="guide-row">
                 <span class="guide-icon" data-guide-icon="shield" aria-hidden="true"></span><div><h3>护盾和回血</h3><p>每场开战时护盾都会补满。挨打先扣盾，再扣血。打中怪物靠「吸血」回血，挨打后靠「回复」回血。</p></div>
               </article>
@@ -270,7 +305,7 @@
                 <img class="guide-icon" src="./assets/heroes/form-greedy.png" alt=""><div><h3>打怪能拿多少补给？</h3><p>普通怪掉 0.1，首领掉 0.3。财迷形态每只多拿 0.1，生气形态没有掉落。召唤物只算额外加成。</p></div>
               </article>
               <article class="guide-row">
-                <img class="guide-icon" src="./assets/heroes/form-hp.png" alt=""><div><h3>形态进化</h3><p>点头像换形态，触屏上先预览再确认。每击败一只怪得 1 点经验，满 10 点在战后进化。</p></div>
+                <img class="guide-icon" src="./assets/heroes/form-hp.png" alt=""><div><h3>变身与进化</h3><p>进塔后，战前点头像换形态，触屏上先预览再确认。每击败一只怪，当前形态得 1 点经验，满 10 点战后进化。</p></div>
               </article>
             </section>
             <section class="guide-body" tabindex="0" id="battle-2" aria-label="首领与暗门" hidden>
@@ -286,7 +321,7 @@
                 <span class="guide-icon" data-guide-icon="goblet" aria-hidden="true"></span><div><h3>首领奖励</h3><p>前六场首领战，打赢就能从三张奖励牌里挑一张。只撑满回合拿不到奖励。</p></div>
               </article>
               <article class="guide-row">
-                <span class="guide-icon" data-guide-icon="key" aria-hidden="true"></span><div><h3>暗门和救援</h3><p>从第 5 层起，塔里藏着四扇暗门。打倒守门怪就能进去。选中三张牌，点「解救」，150 回合内打倒两名看守。点「离开」或超时，都会错过这次救援。</p></div>
+                <span class="guide-icon" data-guide-icon="key" aria-hidden="true"></span><div><h3>暗门和救援</h3><p>从第 5 层起，打倒守门怪可进暗门，共四处。点任意牌全选，点看守可改为优先打它，点人质默认先左。超级速度的开场先攻仍从左边开始。点「解救」后，150 回合内打倒两名看守。离开或超时会错过救援。</p></div>
               </article>
               <article class="guide-row">
                 <img class="guide-icon" src="./assets/npcs/princess.png" alt=""><div><h3>塔顶的两种结局</h3><p>打败第 40 层的魔王就能通关。想看真结局，记得先去最后一处隐藏层救出公主。</p></div>
@@ -456,6 +491,23 @@
       </div>
     </dialog>
 
+    <dialog class="game-dialog wish-dialog" id="wishDialog" aria-labelledby="wishTitle" aria-describedby="wishHint">
+      <form method="dialog" class="dialog-heading">
+        <span id="wishStar" aria-hidden="true"></span>
+        <h2 id="wishTitle">祈愿三选一</h2>
+        <span id="wishBalance"></span>
+        <button type="submit" class="dialog-close" aria-label="暂不选择"><svg class="panel-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </form>
+      <div class="wish-body">
+        <div id="wishCurrent" hidden></div>
+        <div id="wishChoices" role="group" aria-label="同品级装备，三选一"></div>
+      </div>
+      <div class="wish-actions">
+        <p id="wishHint">确认后才消耗补给。<span>关闭会保留这三件。</span></p>
+        <button type="button" class="primary-button" id="wishConfirm" disabled>确认穿上</button>
+      </div>
+    </dialog>
+
     <dialog class="game-dialog reset-dialog" id="resetDialog" aria-labelledby="resetTitle" aria-describedby="resetMessage">
       <div class="reset-intro">
         <img id="resetHero" alt="" width="58" height="58">
@@ -539,7 +591,7 @@
         <div class="drawing-head">
           <div>
             <h2 id="drawingTitle">画图勇者画布</h2>
-            <p>画一个能被鉴定成装备的简笔画，主体清楚比细节复杂更重要。</p>
+            <p>只画日用品和小玩意，不收武器。<span>试试锅盖、橡皮鸭或小风扇。</span></p>
           </div>
           <div class="sketch-history">
             <button type="button" id="drawingUndoBtn" disabled aria-label="撤销" title="撤销 (Ctrl / ⌘ Z)">
@@ -551,7 +603,7 @@
           </div>
           <button class="ghost-button" id="drawingCancelBtn" type="button">取消</button>
         </div>
-        <canvas id="drawingCanvas" width="768" height="768" aria-label="手绘装备画布"></canvas>
+        <canvas id="drawingCanvas" width="768" height="768" aria-label="日用品和小玩意画布"></canvas>
         <div class="drawing-toolbar" aria-label="画布工具">
           <div class="drawing-tool-group" aria-label="工具">
             <button class="drawing-tool is-active" type="button" data-drawing-tool="brush" aria-pressed="true">画笔</button>
@@ -579,8 +631,8 @@
     </div>
 
     <script defer src="./pixel-art.js?v=20261229a"></script>
-    <script defer src="./battle.js?v=20261230a"></script>
+    <script defer src="./battle.js?v=20270101a"></script>
     <script defer src="./combat-review.js?v=20261230a"></script>
-    <script defer src="./app.js?v=20261230b"></script>
+    <script defer src="./app.js?v=20270101e"></script>
   </body>
 </html>

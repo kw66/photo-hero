@@ -53,6 +53,8 @@ module.exports = async function checkPendingBattle(page) {
   assert.equal(await page.locator(".equipment-slot:disabled").count(), 0);
   await click(".equipment-slot");
   await click("#photoActionBtn");
+  await click(".wish-card");
+  await click("#wishConfirm");
   assert.deepEqual(await read(() => [getFilmCount(),state.inventory[0]?.sourceMode]), [2.1,"random"]);
 
   const result = await read(() => {

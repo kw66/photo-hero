@@ -114,10 +114,51 @@ module.exports = async function checkIdentification(page) {
         const unknown = settle({...photo,authentic},"photo");
         check(unknown.liteAuthentic === "unknown" && unknown.value <= liteNonAuthenticCap(),"来源不明不能按实拍加分");
       }
+      // 旧装备仍可以显示和读取，上面直接走结算层的用例覆盖旧数据。
+      // 新画作从模型回包进入，校验题材后才允许扣画布。
+      const daily = {
+        subject:"雨伞",name:"蓝色雨伞",objectType:"雨伞",recognition:"everyday_item",
+        visualEvidence:["蓝色伞面","八根伞骨","弯伞柄"],identityDescription:"蓝色伞面、弯伞柄",
+        stats:["shield","defense"],clarity:3,craft:3,appeal:3,special:true,confidence:.95,equipable:true,scene:false,
+      };
+      for (const [denied,label] of [
+        [minimalSword,"旧格式短剑"],[{...minimalSword,recognition:"weapon",equipable:false},"武器分类"],
+        [{...minimalSword,recognition:"trinket",subject:"玩具弓箭",objectType:"玩具"},"武器仿制品"],
+        [{...daily,visualEvidence:["剑身","十字护手","短柄"]},"武器冒充日用品"],
+        [{...daily,subject:"冲锋枪",objectType:"枪械"},"错误分类的枪械"],
+        [{...daily,subject:"圆盾",objectType:"防具"},"盾牌"],
+        [{...daily,subject:"长枪",objectType:"长柄武器"},"长枪"],
+        [{...daily,subject:"longsword",objectType:"toy"},"英文武器名称"],
+        [{...daily,subject:"城堡",recognition:"other"},"大型物件"],
+        [{...daily,subject:"圆圈",recognition:"simple_symbol"},"抽象符号"],
+      ]) {
+        start("drawing");
+        reply=denied;
+        await analyzePhoto();
+        check(/武器|日用品/.test(state.lootError) && state.lastPhoto===picture && !state.inventory.some(Boolean)
+          && getFilmCount()===3, label+"应提示换题材、保留画作和画布");
+      }
+      const adjudicate = (raw,key="") => balanceItem({...parseAppraisalResponse(JSON.stringify(raw),"drawing"),sourceMode:"drawing"},key);
+      for (const [subject,features] of [["剪刀","金属刀刃、两个圆形手柄"],["螺丝刀","螺旋刀头、塑料握柄"],
+        ["铅笔","黄色笔身、笔尖、没有剑身"],["风扇","扇叶、圆形网罩、底座"],["发条鸭","黄色鸭身、发条、两个小轮"]]) {
+        const obj=adjudicate({...daily,name:subject,subject,objectType:subject,recognition:subject==="发条鸭"?"trinket":"everyday_item",
+          visualEvidence:features.split("、"),identityDescription:features});
+        check(obj.itemName===subject && !getAppraisalFailureReason(obj),subject+"应按物品本身鉴定");
+      }
+      const printed=adjudicate({...daily,name:"雷鸣长剑",subject:"水杯",objectType:"杯子",
+        visualEvidence:["陶瓷杯身","弧形把手","剑身图案"],identityDescription:"杯口、把手、写着神剑"});
+      check(printed.itemName==="水杯" && !printed.stats.attack,"装饰和文字不能把水杯变成武器");
+      const strong=Array.from({length:40},(_,i)=>adjudicate(daily,"umbrella-"+i));
+      check(strong.some(item=>item.specialEffects.length) && strong.every(item=>item.photoQualityScore>=12),"精细物件可出词条");
+      check(!adjudicate({...daily,craft:1}).specialEffects.length,"低完成度不能获得特殊词条");
       start("drawing");
-      reply = minimalSword;
+      reply = daily;
       await analyzePhoto();
-      check(state.inventory[0]?.itemName === sword.name && getFilmCount()===2 && calls.at(-1).join()==="high","完整简笔画鉴定");
+      check(state.inventory[0]?.itemName === daily.name && getFilmCount()===2 && calls.at(-1).join()==="high","完整简笔画鉴定");
+      const kept=state.inventory[0];
+      reply=minimalSword;
+      await reappraiseSelectedItem();
+      check(kept && state.inventory[0]===kept && getFilmCount()===2 && /武器/.test(state.lootError),"重鉴定拒绝武器，保留原装备和补给");
       resetGame();
       enterTowerFromIntro();
       openDrawingCanvasForSelectedSlot();
@@ -174,5 +215,5 @@ module.exports = async function checkIdentification(page) {
     return failures;
   });
   assert.deepEqual(failures,[]);
-  console.log("ok  刃身与长杆、反证和候选隔离、字段校验、画布擦净、同款物品与跨模式查重");
+  console.log("ok  日用品和小玩意、拒收武器、重鉴定保留、旧装备、画布擦净与跨模式查重");
 };

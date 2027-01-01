@@ -26,6 +26,8 @@ module.exports = async function checkPanels(page) {
     resetGame();
     enterTowerFromIntro();
     wishForRandomEquipment();
+    els.wishChoices.firstElementChild.click();
+    els.wishConfirm.click();
     state.infoMode = "item";
     saveGame();
     render();
@@ -45,6 +47,7 @@ module.exports = async function checkPanels(page) {
     state.floor, state.inventory.filter(Boolean).length, state.careerSummary,
     JSON.parse(localStorage.getItem(STORAGE_KEYS.save)).floor,
   ]),[0,0,null,0]);
+  await click('[data-start-mode="random"]');
   await openReset();
   await escape();
   assert.deepEqual(nativeDialogs,[]);
@@ -90,6 +93,7 @@ module.exports = async function checkPanels(page) {
   assert.deepEqual(await read(() => [
     state.floor, state.currentBattle, state.battleStartTimer, state.autoBattleTimer, state.pendingFloorAdvance,
   ]),[0,null,0,0,false]);
+  await click('[data-start-mode="photo"]');
   console.log("ok  确认窗暂停开战、自动战斗和翻层，重开不执行旧局回调");
 
   const viewport=page.viewportSize();
@@ -272,11 +276,20 @@ module.exports = async function checkPanels(page) {
   });
   await click(".hero-form-card");
   assert.equal(await page.locator("#formGrid button").count(),9);
+  for (const [form,quick] of [["speed","速+3 攻防-1"],["regen","回复+2 速-1"],["lifesteal","吸血+2 护盾-5"]]) {
+    assert.equal(await page.textContent(`[data-form-id="${form}"] .form-quick`),quick);
+  }
+  await page.setViewportSize({width:720,height:360});
+  assert.deepEqual(await read(() => [...els.formGrid.querySelectorAll(".form-card, .form-quick")]
+    .filter(el => el.scrollWidth > el.clientWidth + 1)
+    .map(el => el.textContent)),[], "横屏形态卡不能截断加减属性");
+  await page.setViewportSize(viewport);
   const heroSave = await snapshot();
   await page.hover('[data-form-id="defense"]');
   assert.equal(await page.getAttribute("#formShowcase","data-tone"),"defense");
   assert.equal(await snapshot(),heroSave);
   await page.focus('[data-form-id="lifesteal"]');
+  assert.match(await page.innerText("#formProfile .form-ability"),/吸血 \+2，护盾 -5（最低 0）/);
   await page.keyboard.press("ArrowDown");
   assert.equal(await page.getAttribute("#formShowcase","data-tone"),"defense");
   assert.equal(await snapshot(),heroSave);

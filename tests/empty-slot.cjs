@@ -35,6 +35,9 @@ module.exports = async function checkEmptySlot(page) {
         await page.click("#drawingCancelBtn");
       } else {
         await action.click();
+        assert.equal(await page.locator("#wishDialog[open] .wish-card").count(), 3);
+        await page.locator(".wish-card").first().click();
+        await page.click("#wishConfirm");
         await page.waitForFunction(() => state.inventory[0]?.sourceMode === "random");
       }
     }

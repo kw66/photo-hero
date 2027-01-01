@@ -131,6 +131,7 @@ module.exports = async function checkAppraisal(page) {
   assert.deepEqual(await read(() => [
     getActivePresetId(), els.modelInput.value, els.apiKeyInput.value, els.rememberKey.checked, state.playMode,
   ]), ["deepseek","deepseek-flash","",false,"drawing"]);
+  await page.click('[data-start-mode="drawing"]');
   await page.click("#configToggleBtn");
   const preset = name => page.click('.preset-button[data-preset="' + name + '"]');
   assert.equal(await page.isVisible("#baseUrlInput"),false);
@@ -469,6 +470,8 @@ module.exports = async function checkAppraisal(page) {
       state.playMode="random";
       enterTowerFromIntro();
       wishForRandomEquipment();
+      els.wishChoices.firstElementChild.click();
+      els.wishConfirm.click();
       state.gameClear=true;
       state.floor=40;
       state.careerSummary=buildLocalCareerSummary();
@@ -535,8 +538,8 @@ module.exports = async function checkAppraisal(page) {
           clarity:3,subjectArea:2,backgroundClean:1,realPhoto:3,focusLight:2,interesting:2,
           authentic:"real",identityDescription:"白瓷、弧形杯柄",confidence:.92});
         await analyzeDirectly(config,image,{sourceMode:"photo"});
-        reply=JSON.stringify({name:"长剑",subject:"剑",stats:["attack"],equipable:true,scene:false,
-          recognition:"clear_equipment",visualEvidence:["剑尖","护手"],clarity:3,craft:2,appeal:2,confidence:.94});
+        reply=JSON.stringify({name:"发条小鸭",subject:"发条小鸭",stats:["speed"],equipable:true,scene:false,
+          recognition:"trinket",visualEvidence:["发条","橙色小轮"],clarity:3,craft:2,appeal:2,confidence:.94});
         await analyzeDirectly(config,image,{sourceMode:"drawing",reappraise:true});
         reply=JSON.stringify({sameObject:true,confidence:.91});
         await compareIdentifiedObjects(config,{image},{image});
@@ -575,7 +578,7 @@ module.exports = async function checkAppraisal(page) {
       assert.deepEqual([props.stats.minItems,props.stats.maxItems],[1,3]);
       if (drawing) {
         assert.equal(props.visualEvidence.items.type,"string");
-        assert.deepEqual(props.recognition.enum,["unrecognizable","simple_symbol","recognizable_object","clear_equipment"]);
+        assert.deepEqual(props.recognition.enum,["everyday_item","trinket","weapon","other","unrecognizable"]);
       } else {
         assert.equal(props.tooLarge.type,"boolean");
         assert.deepEqual(props.authentic.enum,["real","web","screenshot","ai","product","unknown"]);
@@ -608,7 +611,10 @@ module.exports = async function checkAppraisal(page) {
         state.lastPhoto = image;
         state.pendingSourceMode = mode;
         let requests = 0;
-        window.fetch = async () => {
+        const endpoint = buildChatEndpoint(getConfigFromInputs().baseUrl);
+        window.fetch = async (url, options) => {
+          // 页面加载后的资源预取与统计也会调用 fetch，只统计本次鉴定请求。
+          if (url !== endpoint) return originalFetch(url, options);
           requests++;
           return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify(reply)}}]}));
         };

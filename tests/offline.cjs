@@ -17,7 +17,7 @@ async function run() {
     const root = path.resolve(__dirname, "..");
     const origin = "https://photo-hero.invalid";
     const ctx = await browser.newContext({ serviceWorkers: "block", viewport: {width: 1280, height: 720} });
-    // 暂停一张图，在真实的加载阶段检查界面，再放行进入塔门。
+    // 暂停一张图，在真实的加载阶段检查界面，再放行进入模式选择。
     let resume;
     const held = new Promise(resolve => { resume = resolve; });
     await ctx.route("**/*", async (route) => {
@@ -40,10 +40,13 @@ async function run() {
     const checkPlayerActions = async () => {
       await require("./workshop.cjs")(page);
       await require("./battle-ui.cjs")(page);
+      await require("./wish.cjs")(page);
     };
     if (webkitSlot || webkitUI || process.argv.includes("--ui")) {
       resume();
       await ready();
+      await page.click('[data-start-mode="random"]');
+      assert.match(await page.innerText("#equipmentDetailDesc"), /三颗祈愿星/);
       await checkEmptySlot(page);
       if (!webkitSlot) await checkPlayerActions();
       assert.deepEqual(errors, []);
@@ -79,10 +82,44 @@ async function run() {
     await ready();
     assert.equal(await page.textContent("#bootProgressCount"),"100%");
     assert.ok(await page.isVisible(".app-shell"));
-    console.log("ok  加载页共用原版封面，手机横竖屏、电脑进度与进入塔门");
+    console.log("ok  加载页共用原版封面，手机横竖屏、电脑进度与进入模式选择");
+    for (const [width,height] of [[320,568],[390,844],[844,390],[1280,720]]) {
+      await page.setViewportSize({width,height});
+      assert.ok(await page.isVisible("#modeStart"));
+      assert.ok(await page.isHidden("#gameBoard"));
+      assert.deepEqual(await read(() => [...els.modeStart.querySelectorAll("button")].map(b => [
+        b.dataset.startMode,b.scrollWidth <= b.clientWidth+1,b.getBoundingClientRect().right <= innerWidth,
+      ])),[["random",true,true],["photo",true,true],["drawing",true,true]]);
+    }
+    await page.keyboard.press("Escape");
+    await page.click('[data-start-mode="random"]');
+    assert.match(await page.innerText("#equipmentDetailDesc"), /三颗祈愿星/);
+    await reload();
+    assert.deepEqual(await read(() => [state.playMode,els.modeStart.hidden,getFilmCount()]),["random",true,0]);
+    await page.click("#gameModeBtn");
+    assert.match(await page.innerText("#equipmentDetailDesc"), /三卷胶卷/);
+    await page.click("#resetGameBtn");
+    await page.click("#resetConfirmBtn");
+    await reload();
+    await page.locator('[data-start-mode="drawing"]').press("Enter");
+    assert.match(await page.innerText("#equipmentDetailDesc"), /三张画布/);
+    await page.click("#attackBtn");
+    assert.match(await page.innerText("#equipmentDetailDesc"), /点头像.*变身/);
+    await page.click("#attackBtn");
+    assert.deepEqual(await read(() => [state.playMode, state.floor, getFilmCount()]),["drawing",1,3]);
+    await page.click("#resetGameBtn");
+    await page.click("#resetConfirmBtn");
+    await page.click('[data-start-mode="photo"]');
+    assert.match(await page.innerText("#equipmentDetailDesc"), /三卷胶卷/);
+    console.log("ok  先选模式、三种补给、切换、重开、刷新与变身提示");
     await page.locator(".intro-reward-card").last().click();
     await page.click("#attackBtn");
     assert.deepEqual(await read(() => [state.floor, getIntroRewardSelection().length, getFilmCount()]), [0, 3, 0]);
+    await read(() => {
+      const saved = JSON.parse(localStorage.getItem(STORAGE_KEYS.save));
+      delete saved.tutorial.startModeChosen;
+      localStorage.setItem(STORAGE_KEYS.save, JSON.stringify(saved));
+    });
     await reload();
     await page.click("#attackBtn");
     assert.deepEqual(await read(() => [state.floor, getFilmCount()]), [1, 3]);
@@ -107,6 +144,8 @@ async function run() {
           state.selectedSlotIndex = index;
           state.selectedItemId = "";
           if (!wishForRandomEquipment()) throw Error("祈愿未成功");
+          els.wishChoices.firstElementChild.click();
+          els.wishConfirm.click();
         });
       } finally { Math.random = rng; }
       render();
@@ -137,11 +176,55 @@ async function run() {
     assert.deepEqual(await read(() => [state.floor, state.player.hp, state.runKills.total]), [2,85,1]);
     console.log("ok  反伤最后一击、战中续读、撤退、延迟翻层时刷新");
 
+    // 普通形态的代价只在当前形态生效。护盾扣减要先算上装备，再取非负值。
+    assert.deepEqual(await read(() => {
+      resetGame();
+      enterTowerFromIntro();
+      const attributes = stats => [stats.atk,stats.def,stats.speed,stats.regen,stats.lifesteal,stats.shield];
+      const rows = [];
+      for (const id of ["speed","regen","lifesteal"]) {
+        const preview = attributes(getPlayerStatsForForm(heroFormMap.get(id)));
+        setHeroForm(id);
+        if (preview.join() !== attributes(getPlayerStats()).join()) throw Error("变身预览与实际不符 " + id);
+        rows.push(preview);
+      }
+      return rows;
+    }), [[3,0,5,0,0,3],[4,1,1,2,0,3],[4,1,2,0,2,0]]);
+    // 旧版吸血形态没有扣盾，读回时不能留下超过新上限的护盾。
+    await read(() => {
+      const saved = JSON.parse(localStorage.getItem(STORAGE_KEYS.save));
+      saved.player.shield = 3;
+      localStorage.setItem(STORAGE_KEYS.save, JSON.stringify(saved));
+    });
+    await reload();
+    assert.deepEqual(await read(() => {
+      const shields = () => [state.player.shield,getPlayerStats().shield,els.playerShield.textContent];
+      const rows = [shields()];
+      receiveItem(balanceRandomEquipmentItem({itemName:"圆盾",stats:{shield:4}}), "装备圆盾");
+      rows.push(shields());
+      const id = state.enemies[0].id;
+      const preview = forecastBattle([id], {dismantleSlot:0}).summary;
+      if (preview.startShield !== 0 || preview.shield !== 0 || state.player.shield !== 2) throw Error("试拆护盾错误");
+      dismantleSelectedItem();
+      rows.push(shields());
+      beginBattle([state.enemies[0]]);
+      if (state.currentBattle.startShield !== 0) throw Error("吸血开战护盾错误");
+      retreatCurrentBattle();
+      rows.push(shields());
+      addCurrentFormKill(10);
+      render();
+      rows.push(shields());
+      return rows;
+    }), [[0,0,"0/0"],[2,2,"2/2"],[0,0,"0/0"],[0,0,"0/0"],[3,3,"3/3"]]);
+    console.log("ok  三种普通形态的预览、切换、读档、装备、试拆、撤退与进化护盾");
+
     const cases = await read(() => {
       const hooks = window.__photoHeroTestHooks;
       const results = [];
       function verify(tag) {
-        const enemies = getAliveCombatEnemies();
+        const enemies = isHiddenLayerActive()
+          ? getSelectedEnemies().filter(enemy => !isNonCombatEnemy(enemy))
+          : getAliveCombatEnemies();
         const ids = enemies.map(e => e.id);
         const snapshot = () => JSON.stringify([state.player, state.enemies, state.inventory, state.formProgress,
           state.hiddenLayerState, state.filmRolls, state.filmShards, state.runKills, state.battleReports, localStorage.getItem(STORAGE_KEYS.save)]);
@@ -189,12 +272,41 @@ async function run() {
         state.player.hp = 40;
         state.formProgress.hp.kills = 8;
         render();
+        const [left,npc,right] = state.enemies;
+        const checkRescue = (first,second) => {
+          const expected = [first.id,second.id,npc.id];
+          if (!canStartSelectedBattle() || state.currentBattle || state.battleStartTimer ||
+              state.selectedEnemyIds.join() !== expected.join() || els.attackBtn.textContent !== "解救" ||
+              !getBattlePreview().summary) throw Error("隐藏层全选或优先顺序错误 " + index);
+        };
+        if (index === 1) els.attackBtn.click();
+        else els.enemyField.children[index - 2].click();
+        if (index === 4) checkRescue(right,left);
+        else checkRescue(left,right);
         els.enemyField.lastElementChild.click();
-        const first = state.selectedEnemyIds[0];
-        els.attackBtn.click();
-        if (!canStartSelectedBattle() || state.selectedEnemyIds[0] !== first || state.currentBattle) throw Error("隐藏层全选");
+        checkRescue(right,left);
+        els.enemyField.lastElementChild.click();
+        checkRescue(right,left);
+        els.enemyField.children[1].click();
+        checkRescue(left,right);
+        if (index % 2) els.enemyField.lastElementChild.click();
         verify("解救" + index);
         if (!isHiddenLayerRescued(index)) throw Error("未解救 " + index);
+      }
+      // 超级速度的先攻永远落在左侧。第一下普攻接着打左边能少挨两刀。
+      for (const side of [0,2]) {
+        resetGame();
+        hooks.setFloor(32);
+        enterHiddenLayer(4,33);
+        setHeroForm("speed");
+        addCurrentFormKill(10);
+        Object.assign(state.player, {baseHp:63, hp:51, baseAtk:14, baseDef:12, baseSpeed:3, baseShield:27, shield:27});
+        render();
+        els.enemyField.children[side].click();
+        const expectedHp = side === 0 ? 63 : 0;
+        if (getBattlePreview().summary?.hp !== expectedHp) throw Error("看守换序后预估错误");
+        verify(side === 0 ? "解救先左" : "解救先右");
+        if (state.player.hp !== expectedHp || isHiddenLayerRescued(4) !== (side === 0)) throw Error("看守结算顺序错误");
       }
       const keys = ["shieldReflect","sweep","doubleStrikeSpeedDown","killBattleTemp","killDefense","peerless","bloodrage",
         "takeDamageDefense","heavyStrike","killShield","killMaxHp","lifestealMultiplier","regenMultiplier","killHpBoost"];

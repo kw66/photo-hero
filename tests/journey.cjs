@@ -124,6 +124,8 @@ module.exports = async function checkJourney(page) {
     state.playMode = "random";
     enterTowerFromIntro();
     wishForRandomEquipment();
+    els.wishChoices.firstElementChild.click();
+    els.wishConfirm.click();
     const original = state.inventory[0].fullImage;
     const result = [];
     for (const mode of ["clear","defeat"]) {
